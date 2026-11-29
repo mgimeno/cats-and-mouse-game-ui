@@ -1,4 +1,15 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { hasModifierKey } from '@angular/cdk/keycodes';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  type ElementRef,
+  Injector,
+  afterNextRender,
+  inject,
+  signal,
+  viewChild
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
@@ -7,9 +18,8 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 
 import { COMMON_CONSTANTS } from 'src/app/shared/constants/common';
-import { TeamEnum } from 'src/app/shared/enums/team.enum';
+import { type TeamEnum } from 'src/app/shared/enums/team.enum';
 import { type IGameListItem } from 'src/app/shared/interfaces/game-list-item.interface';
-import { type ILabelValue } from 'src/app/shared/interfaces/label-value.interface';
 import { LoaderComponent } from 'src/app/shared/components/loader/loader.component';
 import { NotificationService } from 'src/app/shared/services/notification.service';
 import { SignalrService } from '../../../shared/services/signalr-service';
@@ -18,6 +28,7 @@ import {
   type TeamFormControls
 } from 'src/app/shared/components/team-select/team-select.component';
 import { environment } from 'src/environments/environment';
+import { filter } from 'rxjs';
 
 @Component({
   imports: [
@@ -38,17 +49,18 @@ export class CreateGameDialogComponent {
   private readonly data = inject<IGameListItem | null>(MAT_DIALOG_DATA, { optional: true });
   private readonly signalrService = inject(SignalrService);
   private readonly notificationService = inject(NotificationService);
+  private readonly injector = inject(Injector);
 
+  private readonly userNameInput = viewChild<ElementRef<HTMLInputElement>>('userNameInput');
+  private readonly teamSelect = viewChild(TeamSelectComponent);
+  private readonly awaitingTitle = viewChild<ElementRef<HTMLElement>>('awaitingTitle');
+
+  readonly isSubmitted = signal(false);
   readonly isGameCreated = signal(false);
   readonly joinGameUrl = signal<string | null>(null);
   readonly createdGame = signal<IGameListItem | null>(null);
   readonly maxUsernameLength = COMMON_CONSTANTS.MAX_USERNAME_LENGTH;
   readonly shareLinkText = $localize`:@@create.share_link:Share link`;
-
-  readonly teams: ILabelValue[] = [
-    { label: TeamEnum[TeamEnum.Cats], value: TeamEnum.Cats },
-    { label: TeamEnum[TeamEnum.Mouse], value: TeamEnum.Mouse }
-  ];
 
   readonly formGroup = new FormGroup<TeamFormControls>({
     userName: new FormControl<string | null>(localStorage.getItem(`${environment.localStoragePrefix}user-name`), [
@@ -65,14 +77,36 @@ export class CreateGameDialogComponent {
       this.createdGame.set(this.data);
       this.joinGameUrl.set(this.getJoinGameUrl(this.data.gameId));
     }
+
+    // Dialogs here ignore Escape so a stray key press cannot strand a created game. Escape still
+    // works the way keyboard users expect: it does exactly what the visible Cancel button does.
+    this.dialogRef
+      .keydownEvents()
+      .pipe(
+        filter(event => event.key === 'Escape' && !hasModifierKey(event)),
+        takeUntilDestroyed()
+      )
+      .subscribe(event => {
+        event.preventDefault();
+
+        if (this.isGameCreated()) {
+          this.onCancelGame();
+        } else {
+          this.onCancel();
+        }
+      });
   }
 
   onSubmit(): void {
+    this.isSubmitted.set(true);
+
     if (this.formGroup.invalid) {
+      // The errors are shown next to each field; focus goes to the first one so it is read out.
       if (this.formGroup.controls.userName.invalid) {
-        this.notificationService.showError($localize`:@@error.missing_name:Type your name`);
+        this.formGroup.controls.userName.markAsTouched();
+        this.userNameInput()?.nativeElement.focus();
       } else if (this.formGroup.controls.teamId.invalid) {
-        this.notificationService.showError($localize`:@@error.missing_team:Select a team`);
+        this.teamSelect()?.focus();
       }
 
       return;
@@ -98,6 +132,10 @@ export class CreateGameDialogComponent {
         this.isGameCreated.set(true);
         this.createdGame.set(game);
         this.joinGameUrl.set(this.getJoinGameUrl(game.gameId));
+
+        // The form, and the button that had focus, are gone: land on the new heading so the
+        // player hears where they are instead of focus falling back to the page.
+        afterNextRender(() => this.awaitingTitle()?.nativeElement.focus(), { injector: this.injector });
       })
       .catch(reason => {
         console.error(reason);

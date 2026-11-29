@@ -8,16 +8,14 @@
         class="big-button language-button"
         mat-raised-button
         [color]="getLanguageButtonColor(languageOption.code)"
+        [lang]="languageOption.code"
+        [aria-current]="languageOption.code === currentLanguageCode ? 'true' : null"
         (click)="selectLanguage(languageOption.code)"
       >
         <div class="f-c-sb">
           <div>{{ languageOption.name }}</div>
-          <img
-            width="20"
-            height="20"
-            [src]="'assets/images/flags/' + languageOption.code + '.svg'"
-            [alt]="languageOption.flagAlt"
-          />
+          <!-- Decorative: the language name next to it says it all (a flag is a country, not a language). -->
+          <img width="20" height="20" alt="" [src]="'assets/images/flags/' + languageOption.code + '.svg'" />
         </div>
       </button>
     }

@@ -30,6 +30,12 @@
 
   .chat-box-title {
     display: block;
+
+    margin: 0;
+
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1.5;
     color: var(--primary-colour);
     text-transform: uppercase;
     letter-spacing: 0.02em;
@@ -51,6 +57,11 @@
     border-radius: var(--border-radius);
 
     background: rgb(255 250 239 / 0.58);
+
+    &:focus-visible {
+      outline: var(--focus-ring-width) solid var(--focus-colour);
+      outline-offset: px-to-rem(-1px);
+    }
 
     .chat-line {
       margin: 0;

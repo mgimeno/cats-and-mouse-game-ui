@@ -78,5 +78,22 @@ export const frTranslations: TranslationMap = {
 
   'error.missing_name': 'Saisis ton nom',
   'error.missing_team': 'Choisis ton équipe',
-  'error.error_ocurred': 'Une erreur est survenue'
+  'error.error_ocurred': 'Une erreur est survenue',
+
+  'loader.loading': 'Chargement…',
+  'play.board_label': 'Plateau de jeu',
+  'play.board_instructions':
+    'Utilisez les flèches pour vous déplacer entre les cases. Appuyez sur Entrée ou Espace sur l’une de vos pièces pour la sélectionner, puis sur une case marquée d’un point pour l’y déplacer. Appuyez sur Échap pour annuler la sélection.',
+  'play.square_cat': 'chat',
+  'play.square_mouse': 'souris',
+  'play.square_empty': 'vide',
+  'play.square_selected': 'sélectionnée',
+  'play.square_can_move': 'peut bouger',
+  'play.square_possible_move': 'déplacement possible',
+  'play.announce_selection_cancelled': 'Sélection annulée',
+  'play.announce_cat_moved': 'Un chat s’est déplacé de {$from} à {$to}',
+  'play.announce_mouse_moved': 'La souris s’est déplacée de {$from} à {$to}',
+  'play.announce_possible_moves': 'Sélectionnée. Déplacements possibles : {$moves}',
+  'select_team.teams': 'Équipes',
+  'chat.message_label': 'Message du chat'
 };

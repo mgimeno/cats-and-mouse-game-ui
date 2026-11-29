@@ -1,6 +1,7 @@
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
+import { Subject } from 'rxjs';
 
 import { TeamEnum } from 'src/app/shared/enums/team.enum';
 import { type IGameListItem } from 'src/app/shared/interfaces/game-list-item.interface';
@@ -14,7 +15,8 @@ describe('JoinGameDialogComponent', () => {
   let component: JoinGameDialogComponent;
   let signalrService: { sendMessage: ReturnType<typeof vi.fn> };
   let notificationService: { showError: ReturnType<typeof vi.fn>; showCommonError: ReturnType<typeof vi.fn> };
-  let dialogRef: { close: ReturnType<typeof vi.fn> };
+  let dialogRef: { close: ReturnType<typeof vi.fn>; keydownEvents: () => Subject<KeyboardEvent> };
+  let dialogKeydownEvents: Subject<KeyboardEvent>;
 
   afterEach(() => {
     TestBed.resetTestingModule();
@@ -32,13 +34,15 @@ describe('JoinGameDialogComponent', () => {
     expect(signalrService.sendMessage).not.toHaveBeenCalled();
   });
 
-  it('rejects blank names with a clear error', async () => {
+  it('rejects blank names and flags the field for its inline error', async () => {
     await setup(awaitingGame({ isPasswordProtected: false }));
 
     component.formGroup.controls.userName.setValue('   ');
     component.onSubmit();
 
-    expect(notificationService.showError).toHaveBeenCalledWith('Type your name');
+    expect(component.formGroup.controls.userName.touched).toBe(true);
+    expect(component.formGroup.controls.userName.invalid).toBe(true);
+    expect(notificationService.showError).not.toHaveBeenCalled();
     expect(signalrService.sendMessage).not.toHaveBeenCalled();
   });
 
@@ -78,11 +82,20 @@ describe('JoinGameDialogComponent', () => {
     expect(dialogRef.close).toHaveBeenCalledOnce();
   });
 
+  it('closes the dialog on Escape, like Cancel', async () => {
+    await setup(awaitingGame({ isPasswordProtected: false }));
+
+    dialogKeydownEvents.next(new KeyboardEvent('keydown', { key: 'Escape' }));
+
+    expect(dialogRef.close).toHaveBeenCalledOnce();
+  });
+
   async function setup(data: IGameListItem): Promise<void> {
     localStorage.clear();
     signalrService = { sendMessage: vi.fn().mockResolvedValue(undefined) };
     notificationService = { showError: vi.fn(), showCommonError: vi.fn() };
-    dialogRef = { close: vi.fn() };
+    dialogKeydownEvents = new Subject<KeyboardEvent>();
+    dialogRef = { close: vi.fn(), keydownEvents: () => dialogKeydownEvents };
 
     await TestBed.configureTestingModule({
       imports: [JoinGameDialogComponent],

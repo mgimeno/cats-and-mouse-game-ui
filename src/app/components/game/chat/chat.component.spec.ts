@@ -1,3 +1,4 @@
+import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 
@@ -13,7 +14,9 @@ describe('ChatComponent', () => {
     sendMessage: ReturnType<typeof vi.fn>;
     subscribeToGameFeed: ReturnType<typeof vi.fn>;
     onGameFeedReset: ReturnType<typeof vi.fn>;
+    isReplayingGameFeed: boolean;
   };
+  let liveAnnouncer: { announce: ReturnType<typeof vi.fn> };
   let notificationService: { showCommonError: ReturnType<typeof vi.fn> };
   let subscriptions: Map<string, (event: GameFeedEvent) => void>;
   let resetGameFeed: () => void;
@@ -29,8 +32,10 @@ describe('ChatComponent', () => {
       onGameFeedReset: vi.fn((callback: () => void) => {
         resetGameFeed = callback;
         return vi.fn();
-      })
+      }),
+      isReplayingGameFeed: false
     };
+    liveAnnouncer = { announce: vi.fn().mockResolvedValue(undefined) };
     notificationService = { showCommonError: vi.fn() };
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
       callback(0);
@@ -42,7 +47,8 @@ describe('ChatComponent', () => {
       providers: [
         provideZonelessChangeDetection(),
         { provide: SignalrService, useValue: signalrService },
-        { provide: NotificationService, useValue: notificationService }
+        { provide: NotificationService, useValue: notificationService },
+        { provide: LiveAnnouncer, useValue: liveAnnouncer }
       ]
     })
       .overrideComponent(ChatComponent, {
@@ -79,7 +85,7 @@ describe('ChatComponent', () => {
     });
 
     expect(component.chatLines()).toEqual([
-      { userName: 'Marta', teamId: TeamEnum.Cats, message: 'hello', class: 'black' },
+      { userName: 'Marta', teamId: TeamEnum.Cats, message: 'hello', isPlayerMessage: true, class: 'black' },
       { userName: 'Alex', teamId: TeamEnum.Mouse, message: 'Alex has disconnected', class: 'red' }
     ]);
   });
@@ -141,6 +147,26 @@ describe('ChatComponent', () => {
     component.onSubmit();
 
     await vi.waitFor(() => expect(notificationService.showCommonError).toHaveBeenCalledOnce());
+  });
+
+  it('announces new lines with their sender, but not the history the hub replays', () => {
+    signalrService.isReplayingGameFeed = true;
+    emit('ChatMessage', {
+      gameId: 'game-1',
+      chatLine: { userName: 'Marta', teamId: TeamEnum.Cats, message: 'old news' }
+    });
+
+    expect(liveAnnouncer.announce).not.toHaveBeenCalled();
+
+    signalrService.isReplayingGameFeed = false;
+    emit('ChatMessage', {
+      gameId: 'game-1',
+      chatLine: { userName: 'Marta', teamId: TeamEnum.Cats, message: 'hello' }
+    });
+    emit('PlayerHasLeftGame', { gameId: 'game-1', userName: 'Alex', teamId: TeamEnum.Mouse });
+
+    expect(liveAnnouncer.announce.mock.calls).toEqual([['Marta: hello'], ['Alex has left the game']]);
+    expect(component.chatLines().length).toBe(3);
   });
 
   function emit(methodName: GameFeedEvent['methodName'], message: { gameId: string } & Record<string, unknown>): void {

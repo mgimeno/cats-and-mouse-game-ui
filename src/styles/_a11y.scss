@@ -1,0 +1,76 @@
+@use '@angular/material' as mat;
+@use 'functions' as *;
+
+// Accessibility foundations shared by every screen: one focus indicator style for the whole
+// app, motion that honours the OS setting, and colours that survive Windows contrast themes.
+
+:root {
+  // Dark enough to reach at least 3:1 against every surface the app paints (beige page,
+  // dialogs, light and dark board squares), as WCAG 1.4.11 and 2.4.13 ask of focus indicators.
+  --focus-colour: #2b1406;
+  --focus-ring-width: #{px-to-rem(3px)};
+  --focus-ring-offset: #{px-to-rem(2px)};
+}
+
+// Material's own components (buttons, form fields, options...) draw their focus ring with
+// the "strong focus indicator", which by default is hidden: only a faint state layer shows.
+@include mat.strong-focus-indicators(
+  (
+    border-style: solid,
+    border-width: 3px,
+    border-radius: 18px,
+    border-color: var(--focus-colour)
+  )
+);
+
+.mat-mdc-icon-button {
+  --mat-focus-indicator-border-radius: 50%;
+}
+
+// Native controls that are not Material components get the same ring. Anything Material renders
+// (buttons, list items, tabs, selects, the inputs inside checkboxes...) already shows focus its
+// own way, and a second ring on top would double it or land on a visually hidden input.
+:where(a, button, [tabindex]:not([tabindex='-1'])):not([class*='mat-mdc-'], [class*='mdc-']):focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-colour);
+  outline-offset: var(--focus-ring-offset);
+}
+
+// Headings and regions focused from script (after navigation, after creating a game) are not
+// controls: they get focus so screen readers start there, not a ring.
+:is(h1, main)[tabindex='-1']:focus {
+  outline: none;
+}
+
+// Hidden on screen, still read by assistive technology.
+.visually-hidden {
+  position: absolute !important;
+
+  overflow: hidden !important;
+
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+
+  white-space: nowrap !important;
+
+  clip-path: inset(50%) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+@media (forced-colors: active) {
+  :root {
+    --focus-colour: Highlight;
+  }
+}

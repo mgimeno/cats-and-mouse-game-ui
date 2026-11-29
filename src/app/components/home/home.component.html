@@ -1,5 +1,8 @@
-<main class="home-hero">
-  <div class="game-board logo-game-board" aria-label="Cats and Mouse logo board">
+<div class="home-hero">
+  <h1 class="visually-hidden" i18n="@@index.title">Cats & Mouse. Multiplayer Game</h1>
+
+  <!-- The logo spells the title on a board; the heading above already says it in words. -->
+  <div class="game-board logo-game-board" aria-hidden="true">
     @for (rowIndex of [0, 1, 2]; track rowIndex) {
       @for (columnIndex of [0, 1, 2, 3, 4, 5, 6, 7]; track columnIndex) {
         <app-chess-box [chessBox]="chessBoard[rowIndex][columnIndex]" />
@@ -16,6 +19,7 @@
         type="button"
         mat-raised-button
         color="primary"
+        aria-haspopup="dialog"
         i18n="@@home.create_game"
         (click)="openCreateGameDialog()"
       >
@@ -26,13 +30,14 @@
         class="big-button"
         type="button"
         mat-raised-button
+        aria-haspopup="dialog"
         i18n="@@home.how_to_play"
         (click)="openHowToPlayDialog()"
       >
         How to play
       </button>
 
-      <button class="big-button" type="button" mat-raised-button (click)="openSelectLanguage()">
+      <button class="big-button" type="button" mat-raised-button aria-haspopup="dialog" (click)="openSelectLanguage()">
         <div class="f-c-c col-gap-10">
           <div i18n="@@home.language">Language</div>
           <img alt="" width="20" height="20" [src]="'assets/images/flags/' + currentLanguageCode() + '.svg'" />
@@ -51,8 +56,12 @@
             <th *matHeaderCellDef mat-header-cell i18n="@@home.table.player">Player</th>
             <td *matCellDef="let element" mat-cell>
               <div class="f-c-sb">
-                <div class="f-c col-gap-10">
-                  <div [class]="element.teamId === teamEnum.Cats ? 'cat-figure' : 'mouse-figure'"></div>
+                <div class="f-c col-gap-10" [id]="'player-' + element.gameId">
+                  <div
+                    role="img"
+                    [class]="element.teamId === teamEnum.Cats ? 'cat-figure' : 'mouse-figure'"
+                    [aria-label]="element.teamId === teamEnum.Cats ? catsText : mouseText"
+                  ></div>
                   <div class="secondary">
                     <b>{{ element.userName }}</b>
                   </div>
@@ -62,13 +71,18 @@
           </ng-container>
 
           <ng-container matColumnDef="gameId">
-            <th *matHeaderCellDef mat-header-cell></th>
+            <th *matHeaderCellDef mat-header-cell>
+              <span class="visually-hidden" i18n="@@home.table.join">Join</span>
+            </th>
             <td *matCellDef="let element" mat-cell class="text-right">
+              <!-- Every row has a "Join" button: the description says whose game each one joins. -->
               <button
                 type="button"
                 mat-raised-button
                 color="primary"
+                aria-haspopup="dialog"
                 i18n="@@home.table.join"
+                [attr.aria-describedby]="'player-' + element.gameId"
                 (click)="openJoinGameDialog(element.gameId)"
               >
                 Join
@@ -82,4 +96,4 @@
       </div>
     }
   </div>
-</main>
+</div>

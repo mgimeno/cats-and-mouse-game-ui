@@ -140,6 +140,27 @@ describe('SignalrService', () => {
     expect(onGameFeedReset.mock.invocationCallOrder[0]).toBeLessThan(hub.invoke.mock.invocationCallOrder[0]);
   });
 
+  it('treats what the hub pushes while registering as replayed history, then lets news through', async () => {
+    let finishRegistration: () => void = () => undefined;
+    hub.invoke.mockReturnValue(
+      new Promise<void>(resolve => {
+        finishRegistration = resolve;
+      })
+    );
+    const service = TestBed.inject(SignalrService);
+
+    service.startConnection();
+    await settle();
+
+    expect(hub.invoke).toHaveBeenCalledWith('RegisterConnection', 'user-1');
+    expect(service.isReplayingGameFeed).toBe(true);
+
+    finishRegistration();
+    await settle();
+
+    expect(service.isReplayingGameFeed).toBe(false);
+  });
+
   it('does not reset the game feed on the first connection', async () => {
     const onGameFeedReset = vi.fn<() => void>();
     const created = TestBed.inject(SignalrService);

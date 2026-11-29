@@ -13,6 +13,7 @@ import { PageVisibilityService } from './shared/services/page-visibility.service
 import { SignalrService } from './shared/services/signalr-service';
 import { ChunkLoadReloadService } from './shared/services/chunk-load-reload.service';
 import { CommonHelper } from './shared/utils/common-util';
+import { focusMainHeadingOnNavigation } from './shared/utils/route-focus';
 
 @Component({
   selector: 'app-root',
@@ -36,6 +37,7 @@ export class AppComponent {
     this.watchConnectionStatus();
     this.addTitleAndMetaTags();
     this.createBrowserUserId();
+    focusMainHeadingOnNavigation('main-content');
 
     const unsubscribe = this.signalrService.subscribeToMethod<IPlayerHasInProgressGameMessage>(
       'HasInProgressGame',

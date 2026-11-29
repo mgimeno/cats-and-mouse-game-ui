@@ -1,6 +1,7 @@
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
+import { Subject } from 'rxjs';
 
 import { TeamEnum } from 'src/app/shared/enums/team.enum';
 import { type IGameListItem } from 'src/app/shared/interfaces/game-list-item.interface';
@@ -18,13 +19,15 @@ describe('CreateGameDialogComponent', () => {
     showCommonError: ReturnType<typeof vi.fn>;
     showSuccess: ReturnType<typeof vi.fn>;
   };
-  let dialogRef: { close: ReturnType<typeof vi.fn> };
+  let dialogRef: { close: ReturnType<typeof vi.fn>; keydownEvents: () => Subject<KeyboardEvent> };
+  let dialogKeydownEvents: Subject<KeyboardEvent>;
 
   beforeEach(async () => {
     localStorage.clear();
     signalrService = { sendMessage: vi.fn().mockResolvedValue(createdGame()) };
     notificationService = { showError: vi.fn(), showCommonError: vi.fn(), showSuccess: vi.fn() };
-    dialogRef = { close: vi.fn() };
+    dialogKeydownEvents = new Subject<KeyboardEvent>();
+    dialogRef = { close: vi.fn(), keydownEvents: () => dialogKeydownEvents };
 
     await TestBed.configureTestingModule({
       imports: [CreateGameDialogComponent],
@@ -51,19 +54,29 @@ describe('CreateGameDialogComponent', () => {
     localStorage.clear();
   });
 
-  it('rejects blank names and missing teams with clear errors', () => {
+  it('rejects blank names and missing teams with inline errors', () => {
     component.formGroup.controls.userName.setValue('   ');
     component.formGroup.controls.teamId.setValue(null);
 
     component.onSubmit();
 
     expect(signalrService.sendMessage).not.toHaveBeenCalled();
-    expect(notificationService.showError).toHaveBeenCalledWith('Type your name');
+    expect(component.isSubmitted()).toBe(true);
+    expect(component.formGroup.controls.userName.touched).toBe(true);
 
     component.formGroup.controls.userName.setValue('Marta');
     component.onSubmit();
 
-    expect(notificationService.showError).toHaveBeenLastCalledWith('Select a team');
+    expect(signalrService.sendMessage).not.toHaveBeenCalled();
+    expect(component.formGroup.controls.teamId.invalid).toBe(true);
+    expect(notificationService.showError).not.toHaveBeenCalled();
+  });
+
+  it('treats Escape as Cancel, cancelling a game already created', () => {
+    dialogKeydownEvents.next(new KeyboardEvent('keydown', { key: 'Escape' }));
+
+    expect(dialogRef.close).toHaveBeenCalledOnce();
+    expect(signalrService.sendMessage).not.toHaveBeenCalled();
   });
 
   it('creates a game with a trimmed name and stores the player name', async () => {

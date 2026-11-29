@@ -1,10 +1,11 @@
 <h1 mat-dialog-title i18n="@@join.title">Join game</h1>
 
-<form class="max-container-width" autocomplete="off" [formGroup]="formGroup" (ngSubmit)="onSubmit()">
-  <h2 class="text-center" i18n="@@join.name">Your name</h2>
+<form class="max-container-width" autocomplete="off" novalidate [formGroup]="formGroup" (ngSubmit)="onSubmit()">
+  <h2 id="join-game-name-label" class="text-center" i18n="@@join.name">Your name</h2>
 
   <mat-form-field class="center-placeholder">
     <input
+      #userNameInput
       type="text"
       matInput
       formControlName="userName"
@@ -12,14 +13,17 @@
       autocomplete="name"
       name="userName"
       enterkeyhint="go"
+      required
+      aria-labelledby="join-game-name-label"
       [maxlength]="maxUsernameLength"
     />
+    <mat-error i18n="@@error.missing_name">Type your name</mat-error>
   </mat-form-field>
 
   <app-team-select [formGroup]="formGroup" [game]="data" />
 
   <div class="buttons-container mt-20">
-    <button class="big-button" type="submit" mat-raised-button color="primary" cdkFocusInitial i18n="@@join.start_game">
+    <button class="big-button" type="submit" mat-raised-button color="primary" i18n="@@join.start_game">
       Start game
     </button>
 

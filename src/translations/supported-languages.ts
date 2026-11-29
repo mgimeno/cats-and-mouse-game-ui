@@ -5,16 +5,15 @@ export type SupportedLanguage = (typeof supportedLanguages)[number];
 export interface LanguageOption {
   readonly code: SupportedLanguage;
   readonly name: string;
-  readonly flagAlt: string;
 }
 
 export const languageOptions: readonly LanguageOption[] = [
-  { code: 'en', name: 'English', flagAlt: 'United Kingdom flag' },
-  { code: 'es', name: 'Español', flagAlt: 'Spain flag' },
-  { code: 'fr', name: 'Français', flagAlt: 'France flag' },
-  { code: 'de', name: 'Deutsch', flagAlt: 'Germany flag' },
-  { code: 'it', name: 'Italiano', flagAlt: 'Italy flag' },
-  { code: 'pt', name: 'Português', flagAlt: 'Portugal flag' }
+  { code: 'en', name: 'English' },
+  { code: 'es', name: 'Español' },
+  { code: 'fr', name: 'Français' },
+  { code: 'de', name: 'Deutsch' },
+  { code: 'it', name: 'Italiano' },
+  { code: 'pt', name: 'Português' }
 ];
 
 export const localeByLanguage: Record<SupportedLanguage, string> = {

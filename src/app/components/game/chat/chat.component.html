@@ -1,10 +1,17 @@
-<section class="chat">
-  <b class="chat-box-title" i18n="@@chat.chat">Chat box</b>
+<section class="chat" aria-labelledby="chat-title">
+  <h2 id="chat-title" class="chat-box-title" i18n="@@chat.chat">Chat box</h2>
 
-  <div #chatHistory class="chat-history">
+  <!-- A log, but not a live one: the component announces new lines itself, because it can tell
+  them apart from the history the hub replays on every reconnection. Focusable so keyboard
+  users can scroll back through it. -->
+  <div #chatHistory class="chat-history" role="log" aria-live="off" aria-labelledby="chat-title" tabindex="0">
     @for (chatLine of chatLines(); track $index) {
       <div class="chat-line" [class.text-right]="chatLine.teamId === teamEnum.Mouse">
         <b [class]="chatLine.class">
+          <!-- Sighted players tell who wrote a line by its side and colour; this says it in words. -->
+          @if (chatLine.isPlayerMessage) {
+            <span class="visually-hidden">{{ chatLine.userName }}:</span>
+          }
           {{ chatLine.message }}
         </b>
       </div>
@@ -20,6 +27,7 @@
           formControlName="message"
           autocomplete="off"
           enterkeyhint="send"
+          [aria-label]="messageLabel"
           [placeholder]="sendPlaceholder"
         />
         <button

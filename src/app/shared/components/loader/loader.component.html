@@ -1,5 +1,7 @@
-<div class="loader-container">
-  <div class="loader">
+<div class="loader-container" role="status">
+  <span class="visually-hidden">{{ label() }}</span>
+
+  <div class="loader" aria-hidden="true">
     <div class="track">
       <div class="mouse"></div>
     </div>

@@ -68,7 +68,9 @@ mat-bottom-sheet-container.mat-bottom-sheet-container,
     overflow: visible;
 
     border: 0;
-    border-bottom: px-to-rem(2px) solid rgb(77 39 19 / 0.52);
+
+    // At least 3:1 against the dialog surface, so the field can be found (WCAG 1.4.11).
+    border-bottom: px-to-rem(2px) solid rgb(77 39 19 / 0.62);
     border-radius: 0;
 
     background-color: transparent !important;

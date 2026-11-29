@@ -46,6 +46,8 @@ export class HomeComponent implements OnInit, OnDestroy {
   readonly games = signal<IGameListItem[]>([]);
   readonly currentLanguageCode = signal(localStorage.getItem(`${environment.localStoragePrefix}language`) ?? 'en');
   readonly chessBoard = this.setupLogoChessBoard();
+  readonly catsText = $localize`:@@select_team.cats:cats`;
+  readonly mouseText = $localize`:@@select_team.mouse:mouse`;
 
   private createGameDialogRef: MatDialogRef<CreateGameDialogComponent> | null = null;
   private joinGameDialogRef: MatDialogRef<JoinGameDialogComponent> | null = null;
@@ -84,7 +86,8 @@ export class HomeComponent implements OnInit, OnDestroy {
 
   openSelectLanguage(): void {
     const bottomSheetRef = this.bottomSheet.open(SelectLanguageComponent, {
-      data: { currentLanguageCode: this.currentLanguageCode() }
+      data: { currentLanguageCode: this.currentLanguageCode() },
+      ariaLabel: $localize`:@@select-language.select:Select language`
     });
 
     bottomSheetRef.afterDismissed().subscribe((newLanguageCode?: string) => {

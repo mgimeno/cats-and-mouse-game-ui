@@ -80,5 +80,22 @@ export const esTranslations: TranslationMap = {
 
   'error.missing_name': 'Escribe tu nombre',
   'error.missing_team': 'Elige tu equipo',
-  'error.error_ocurred': 'Ha ocurrido un error'
+  'error.error_ocurred': 'Ha ocurrido un error',
+
+  'loader.loading': 'Cargando…',
+  'play.board_label': 'Tablero de juego',
+  'play.board_instructions':
+    'Usa las flechas para moverte entre las casillas. Pulsa Intro o Espacio sobre una de tus piezas para seleccionarla y luego sobre una casilla marcada con un punto para moverla allí. Pulsa Escape para cancelar la selección.',
+  'play.square_cat': 'gato',
+  'play.square_mouse': 'ratón',
+  'play.square_empty': 'vacía',
+  'play.square_selected': 'seleccionada',
+  'play.square_can_move': 'puede moverse',
+  'play.square_possible_move': 'movimiento posible',
+  'play.announce_selection_cancelled': 'Selección cancelada',
+  'play.announce_cat_moved': 'Un gato se ha movido de {$from} a {$to}',
+  'play.announce_mouse_moved': 'El ratón se ha movido de {$from} a {$to}',
+  'play.announce_possible_moves': 'Seleccionada. Movimientos posibles: {$moves}',
+  'select_team.teams': 'Equipos',
+  'chat.message_label': 'Mensaje del chat'
 };

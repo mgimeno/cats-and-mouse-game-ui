@@ -1,7 +1,28 @@
 @use 'functions' as *;
 
-h2 {
+// Same look as the page's h2 headings, which this legend replaces.
+.team-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.team-legend {
+  width: 100%;
   margin-top: px-to-rem(20px);
+  padding: 0;
+
+  font-size: clamp(1.05rem, 3vw, 1.25rem);
+  line-height: 1.35;
+  color: var(--secondary-colour);
+}
+
+.team-error {
+  margin: px-to-rem(-30px) 0 px-to-rem(30px);
+  font-weight: 750;
+  color: var(--error-colour);
+  text-align: center;
 }
 
 .teams-container {
@@ -14,6 +35,10 @@ h2 {
   margin: px-to-rem(28px) 0 px-to-rem(46px);
 
   .team-box {
+    position: relative;
+
+    display: block;
+
     min-width: 0;
     padding: px-to-rem(12px) px-to-rem(10px);
     border: px-to-rem(2px) solid rgb(95 111 120 / 0.38);
@@ -30,14 +55,34 @@ h2 {
       box-shadow 160ms ease,
       transform 160ms ease;
 
-    &:not(:disabled):hover {
+    &.clickable:hover {
       transform: translateY(px-to-rem(-1px));
       border-color: var(--primary-colour);
       box-shadow: 0 px-to-rem(10px) px-to-rem(18px) rgb(77 39 19 / 0.16);
     }
 
-    &:disabled {
-      opacity: 1;
+    // The radio itself is visually hidden, so its card shows the keyboard focus.
+    &:has(input:focus-visible) {
+      outline: var(--focus-ring-width) solid var(--focus-colour);
+      outline-offset: var(--focus-ring-offset);
+    }
+
+    // A tick as well as the green border, so the choice does not rest on colour alone.
+    &.selected::after {
+      content: '';
+
+      position: absolute;
+      top: px-to-rem(8px);
+      right: px-to-rem(8px);
+
+      width: px-to-rem(22px);
+      height: px-to-rem(22px);
+      border-radius: 50%;
+
+      background:
+        center / 70% no-repeat
+          url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%23fff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round' d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E"),
+        var(--success-colour);
     }
 
     &.selected {
@@ -51,6 +96,8 @@ h2 {
     }
 
     .image {
+      display: block;
+
       aspect-ratio: 1;
       width: min(26vw, px-to-rem(112px));
       max-width: px-to-rem(112px);
@@ -62,13 +109,16 @@ h2 {
       transition: transform 160ms ease;
     }
 
-    &:not(:disabled):hover .image {
+    &.clickable:hover .image {
       transform: scale(1.03);
     }
 
     .name {
+      display: block;
+
       min-height: 1.35em;
       margin-top: px-to-rem(8px);
+
       font-weight: 700;
       overflow-wrap: anywhere;
     }
@@ -77,5 +127,15 @@ h2 {
   .versus {
     font-size: 0.9rem;
     color: var(--primary-colour);
+  }
+}
+
+@media (forced-colors: active) {
+  .teams-container .team-box.selected {
+    border-color: Highlight !important;
+
+    &::after {
+      forced-color-adjust: none;
+    }
   }
 }

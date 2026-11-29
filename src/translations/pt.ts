@@ -79,5 +79,22 @@ export const ptTranslations: TranslationMap = {
 
   'error.missing_name': 'Escreve o teu nome',
   'error.missing_team': 'Escolhe a tua equipa',
-  'error.error_ocurred': 'Ocorreu um erro'
+  'error.error_ocurred': 'Ocorreu um erro',
+
+  'loader.loading': 'A carregar…',
+  'play.board_label': 'Tabuleiro de jogo',
+  'play.board_instructions':
+    'Usa as setas para te deslocares entre as casas. Prime Enter ou Espaço sobre uma das tuas peças para a selecionar e depois sobre uma casa marcada com um ponto para a mover para lá. Prime Escape para cancelar a seleção.',
+  'play.square_cat': 'gato',
+  'play.square_mouse': 'rato',
+  'play.square_empty': 'vazia',
+  'play.square_selected': 'selecionada',
+  'play.square_can_move': 'pode mover-se',
+  'play.square_possible_move': 'jogada possível',
+  'play.announce_selection_cancelled': 'Seleção cancelada',
+  'play.announce_cat_moved': 'Um gato moveu-se de {$from} para {$to}',
+  'play.announce_mouse_moved': 'O rato moveu-se de {$from} para {$to}',
+  'play.announce_possible_moves': 'Selecionada. Jogadas possíveis: {$moves}',
+  'select_team.teams': 'Equipas',
+  'chat.message_label': 'Mensagem do chat'
 };

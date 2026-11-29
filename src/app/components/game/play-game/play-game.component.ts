@@ -1,3 +1,5 @@
+import { LiveAnnouncer } from '@angular/cdk/a11y';
+import { Grid, GridCell, GridCellWidget, GridRow } from '@angular/aria/grid';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -17,6 +19,7 @@ import { ChatComponent } from '../chat/chat.component';
 import { ChessBoxComponent } from '../chess-box/chess-box.component';
 import { COMMON_CONSTANTS } from '../../../shared/constants/common';
 import { CommonHelper } from 'src/app/shared/utils/common-util';
+import { FigureTypeEnum } from 'src/app/shared/enums/figure-type.enum';
 import { ConfirmationDialogComponent } from 'src/app/shared/components/confirmation-dialog/confirmation-dialog.component';
 import { type IChessBox } from '../../../shared/interfaces/chess-box.interface';
 import { type IFigure } from '../../../shared/interfaces/figure.interface';
@@ -37,6 +40,17 @@ interface GameInfo {
   colourClass: 'green' | 'red';
 }
 
+/** One square as the board renders it: what it looks like and what assistive technology hears. */
+export interface BoardSquare {
+  chessBox: IChessBox;
+  /** e.g. "c7, cat, can move". */
+  label: string;
+  /** Whether pressing the square does anything right now. */
+  isActionable: boolean;
+}
+
+const BOARD_COLUMN_NAMES = 'abcdefgh';
+
 enum TurnInfoStateEnum {
   Initial = 'Initial',
   MyTurn = 'MyTurn',
@@ -46,7 +60,17 @@ enum TurnInfoStateEnum {
 }
 
 @Component({
-  imports: [MatButtonModule, MatIconModule, LoaderComponent, ChessBoxComponent, ChatComponent],
+  imports: [
+    Grid,
+    GridRow,
+    GridCell,
+    GridCellWidget,
+    MatButtonModule,
+    MatIconModule,
+    LoaderComponent,
+    ChessBoxComponent,
+    ChatComponent
+  ],
   templateUrl: './play-game.component.html',
   styleUrls: ['./play-game.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -59,9 +83,10 @@ export class PlayGameComponent implements OnInit, OnDestroy {
   private readonly bottomSheet = inject(MatBottomSheet);
   private readonly turnAlertService = inject(TurnAlertService);
   private readonly wakeLockService = inject(WakeLockService);
+  private readonly liveAnnouncer = inject(LiveAnnouncer);
   private readonly unsubscribeCallbacks: (() => void)[] = [];
 
-  readonly boardIndexes = [0, 1, 2, 3, 4, 5, 6, 7];
+  readonly boardLabel = $localize`:@@play.board_label:Game board`;
   readonly turnInfoState = signal(TurnInfoStateEnum.Initial);
   readonly gameStatus = signal<IGameStatus | null>(null);
   readonly chessBoard = signal<IChessBox[][]>(
@@ -70,10 +95,14 @@ export class PlayGameComponent implements OnInit, OnDestroy {
   readonly chessBoxCurrentlySelected = signal<IChessBox | null>(null);
   readonly hasSentRematchRequest = signal(false);
   readonly gameInfo = computed(() => this.buildGameInfo());
+  readonly boardSquares = computed(() => this.buildBoardSquares());
 
   ngOnInit(): void {
     this.unsubscribeCallbacks.push(
       this.signalrService.subscribeToMethod<IGameStatusMessage>('GameStatus', message => {
+        const previousGameStatus = this.gameStatus();
+        const previousTurnInfoState = this.turnInfoState();
+
         this.gameStatus.set(message.gameStatus);
         this.chessBoxCurrentlySelected.set(null);
         this.updateChessBoard();
@@ -81,6 +110,7 @@ export class PlayGameComponent implements OnInit, OnDestroy {
         this.resetSentRematchRequestIfNeeded();
         this.updateTurnInfoState();
         this.updateWakeLock();
+        this.announceGameUpdate(previousGameStatus, previousTurnInfoState);
       }),
       // The board renders whatever the last push said, so a transport that died while
       // the page was backgrounded leaves it confidently wrong. Refetch instead.
@@ -111,10 +141,50 @@ export class PlayGameComponent implements OnInit, OnDestroy {
     if (clickedChessBox.canFigureBeSelected && this.getNumberOfMyFiguresThatICanMove() > 1) {
       if (clickedChessBox.isFigureSelected) {
         this.applySelection(null);
+        this.announce($localize`:@@play.announce_selection_cancelled:Selection cancelled`);
       } else {
         this.applySelection(clickedChessBox);
+        this.announcePossibleMoves(clickedChessBox);
       }
     }
+  }
+
+  /**
+   * Tabbing into the board on your turn lands on the piece you are about to move (the selected one,
+   * or the first one that can move) rather than wherever the grid's focus was last left, so keyboard
+   * and screen reader players start where the action is. Pointer focus and moves within the board
+   * are left alone.
+   */
+  onBoardFocusIn(event: FocusEvent): void {
+    const board = event.currentTarget as HTMLElement;
+    const target = event.target as HTMLElement;
+
+    if (
+      board.contains(event.relatedTarget as Node | null) ||
+      !target.matches(':focus-visible') ||
+      target.getAttribute('aria-disabled') !== 'true'
+    ) {
+      return;
+    }
+
+    const squares = this.boardSquares().flat();
+    const selectedIndex = squares.findIndex(square => square.chessBox.isFigureSelected);
+    const index = selectedIndex !== -1 ? selectedIndex : squares.findIndex(square => square.isActionable);
+
+    if (index !== -1) {
+      board.querySelectorAll<HTMLElement>('.board-square-button')[index]?.focus();
+    }
+  }
+
+  /** Escape on the board: drops the current selection, unless it is the only piece that can move. */
+  cancelSelection(): void {
+    const selectedChessBox = this.chessBoxCurrentlySelected();
+    if (!selectedChessBox || !this.isMyTurn() || this.getNumberOfMyFiguresThatICanMove() <= 1) {
+      return;
+    }
+
+    this.applySelection(null);
+    this.announce($localize`:@@play.announce_selection_cancelled:Selection cancelled`);
   }
 
   getMyPlayer(): IPlayer {
@@ -187,11 +257,10 @@ export class PlayGameComponent implements OnInit, OnDestroy {
   }
 
   surrender(): void {
+    const dialogTitle = $localize`:@@play.surrender_question:Surrender?`;
     const bottomSheetRef = this.bottomSheet.open(ConfirmationDialogComponent, {
-      data: {
-        dialogTitle: $localize`:@@play.surrender_question:Surrender?`,
-        dialogBody: null
-      }
+      data: { dialogTitle, dialogBody: null },
+      ariaLabel: dialogTitle
     });
 
     bottomSheetRef.afterDismissed().subscribe((confirmed: boolean) => {
@@ -244,6 +313,121 @@ export class PlayGameComponent implements OnInit, OnDestroy {
       subHeader: `${this.getEnemyPlayer().name} ${$localize`:@@play.is_thinking:is thinking...`}`,
       colourClass: 'red'
     };
+  }
+
+  private buildBoardSquares(): BoardSquare[][] {
+    const isMyTurn = this.isMyTurn();
+    const canChooseBetweenFigures = isMyTurn && this.getNumberOfMyFiguresThatICanMove() > 1;
+
+    return this.chessBoard().map((row, rowIndex) =>
+      row.map((chessBox, columnIndex) => ({
+        chessBox,
+        label: this.describeSquare(chessBox, rowIndex, columnIndex),
+        isActionable:
+          isMyTurn &&
+          (chessBox.canBeNewPositionForSelectedFigure || (chessBox.canFigureBeSelected && canChooseBetweenFigures))
+      }))
+    );
+  }
+
+  private describeSquare(chessBox: IChessBox, rowIndex: number, columnIndex: number): string {
+    const parts = [this.getSquareName(rowIndex, columnIndex), this.getFigureName(chessBox.figure)];
+
+    if (chessBox.isFigureSelected) {
+      parts.push($localize`:@@play.square_selected:selected`);
+    } else if (chessBox.canFigureBeSelected) {
+      parts.push($localize`:@@play.square_can_move:can move`);
+    } else if (chessBox.canBeNewPositionForSelectedFigure) {
+      parts.push($localize`:@@play.square_possible_move:possible move`);
+    }
+
+    return parts.join(', ');
+  }
+
+  /** Chess notation: files a-h from left to right, ranks 8-1 from top to bottom. */
+  private getSquareName(rowIndex: number, columnIndex: number): string {
+    return `${BOARD_COLUMN_NAMES[columnIndex]}${COMMON_CONSTANTS.PLAY_CHESS_BOARD_ROWS - rowIndex}`;
+  }
+
+  private getFigureName(figure: IFigure | null): string {
+    if (!figure) {
+      return $localize`:@@play.square_empty:empty`;
+    }
+
+    return figure.typeId === FigureTypeEnum.Cat
+      ? $localize`:@@play.square_cat:cat`
+      : $localize`:@@play.square_mouse:mouse`;
+  }
+
+  /**
+   * Says out loud what sighted players see change on the board: whichever piece just moved, and
+   * whose turn it is now. A reconnection resync that changes nothing stays silent.
+   */
+  private announceGameUpdate(previousGameStatus: IGameStatus | null, previousTurnInfoState: TurnInfoStateEnum): void {
+    const gameStatus = this.gameStatus();
+    if (!gameStatus) {
+      return;
+    }
+
+    // A rematch starts over with every piece back home: that is a new board, not a dozen moves.
+    const isNewGame =
+      previousGameStatus?.gameId !== gameStatus.gameId ||
+      (previousGameStatus.players.some(player => player.isWinner) && !this.isGameOver());
+    const moves = isNewGame ? [] : this.describeMoves(previousGameStatus, gameStatus);
+    const hasTurnInfoChanged = isNewGame || previousTurnInfoState !== this.turnInfoState();
+
+    if (!moves.length && !hasTurnInfoChanged) {
+      return;
+    }
+
+    const { header, subHeader } = this.gameInfo();
+    // "Your turn!" already ends a sentence; "Their turn" needs a full stop before the subheader
+    // or a screen reader runs the two together.
+    const turnInfo = subHeader ? `${header}${/[.!?]$/.test(header) ? '' : '.'} ${subHeader}` : header;
+    const message = [...moves, turnInfo].join('. ');
+
+    // The end of the game is worth interrupting for; everything else waits its turn.
+    this.announce(message, this.isGameOver() ? 'assertive' : 'polite');
+  }
+
+  private describeMoves(previousGameStatus: IGameStatus, gameStatus: IGameStatus): string[] {
+    const previousFigures = new Map(
+      previousGameStatus.players.flatMap(player => player.figures).map(figure => [figure.id, figure])
+    );
+
+    return gameStatus.players
+      .flatMap(player => player.figures)
+      .flatMap(figure => {
+        const previousFigure = previousFigures.get(figure.id);
+        if (
+          !previousFigure ||
+          (previousFigure.position.rowIndex === figure.position.rowIndex &&
+            previousFigure.position.columnIndex === figure.position.columnIndex)
+        ) {
+          return [];
+        }
+
+        const from = this.getSquareName(previousFigure.position.rowIndex, previousFigure.position.columnIndex);
+        const to = this.getSquareName(figure.position.rowIndex, figure.position.columnIndex);
+
+        return [
+          figure.typeId === FigureTypeEnum.Cat
+            ? $localize`:@@play.announce_cat_moved:A cat moved from ${from}:from: to ${to}:to:`
+            : $localize`:@@play.announce_mouse_moved:The mouse moved from ${from}:from: to ${to}:to:`
+        ];
+      });
+  }
+
+  private announcePossibleMoves(chessBox: IChessBox): void {
+    const moves = (chessBox.figure?.canMoveToPositions ?? [])
+      .map(position => this.getSquareName(position.rowIndex, position.columnIndex))
+      .join(', ');
+
+    this.announce($localize`:@@play.announce_possible_moves:Selected. Possible moves: ${moves}:moves:`);
+  }
+
+  private announce(message: string, politeness: 'polite' | 'assertive' = 'polite'): void {
+    void this.liveAnnouncer.announce(message, politeness);
   }
 
   private getGameStatus(): IGameStatus {

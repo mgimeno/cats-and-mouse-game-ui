@@ -79,5 +79,22 @@ export const deTranslations: TranslationMap = {
 
   'error.missing_name': 'Gib deinen Namen ein',
   'error.missing_team': 'Wähle dein Team',
-  'error.error_ocurred': 'Ein Fehler ist aufgetreten'
+  'error.error_ocurred': 'Ein Fehler ist aufgetreten',
+
+  'loader.loading': 'Wird geladen…',
+  'play.board_label': 'Spielbrett',
+  'play.board_instructions':
+    'Mit den Pfeiltasten bewegst du dich zwischen den Feldern. Drücke Enter oder die Leertaste auf einer deiner Figuren, um sie auszuwählen, und dann auf einem mit einem Punkt markierten Feld, um sie dorthin zu ziehen. Mit Escape brichst du die Auswahl ab.',
+  'play.square_cat': 'Katze',
+  'play.square_mouse': 'Maus',
+  'play.square_empty': 'leer',
+  'play.square_selected': 'ausgewählt',
+  'play.square_can_move': 'kann ziehen',
+  'play.square_possible_move': 'möglicher Zug',
+  'play.announce_selection_cancelled': 'Auswahl aufgehoben',
+  'play.announce_cat_moved': 'Eine Katze ist von {$from} nach {$to} gezogen',
+  'play.announce_mouse_moved': 'Die Maus ist von {$from} nach {$to} gezogen',
+  'play.announce_possible_moves': 'Ausgewählt. Mögliche Züge: {$moves}',
+  'select_team.teams': 'Teams',
+  'chat.message_label': 'Chatnachricht'
 };

@@ -1,4 +1,6 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { hasModifierKey } from '@angular/cdk/keycodes';
+import { ChangeDetectionStrategy, Component, type ElementRef, inject, viewChild } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
@@ -8,7 +10,6 @@ import { MatInputModule } from '@angular/material/input';
 import { COMMON_CONSTANTS } from 'src/app/shared/constants/common';
 import { TeamEnum } from 'src/app/shared/enums/team.enum';
 import { type IGameListItem } from 'src/app/shared/interfaces/game-list-item.interface';
-import { type ILabelValue } from 'src/app/shared/interfaces/label-value.interface';
 import { NotificationService } from 'src/app/shared/services/notification.service';
 import { SignalrService } from '../../../shared/services/signalr-service';
 import {
@@ -16,6 +17,7 @@ import {
   type TeamFormControls
 } from 'src/app/shared/components/team-select/team-select.component';
 import { environment } from 'src/environments/environment';
+import { filter } from 'rxjs';
 
 @Component({
   imports: [
@@ -34,13 +36,10 @@ export class JoinGameDialogComponent {
   readonly data = inject<IGameListItem>(MAT_DIALOG_DATA);
   private readonly signalrService = inject(SignalrService);
   private readonly notificationService = inject(NotificationService);
+  private readonly userNameInput = viewChild<ElementRef<HTMLInputElement>>('userNameInput');
 
   readonly maxUsernameLength = COMMON_CONSTANTS.MAX_USERNAME_LENGTH;
   readonly teamId = this.data.teamId === TeamEnum.Cats ? TeamEnum.Mouse : TeamEnum.Cats;
-  readonly teams: ILabelValue[] = [
-    { label: TeamEnum[TeamEnum.Cats], value: TeamEnum.Cats },
-    { label: TeamEnum[TeamEnum.Mouse], value: TeamEnum.Mouse }
-  ];
 
   readonly formGroup = new FormGroup<TeamFormControls>({
     userName: new FormControl<string | null>(localStorage.getItem(`${environment.localStoragePrefix}user-name`), [
@@ -58,12 +57,26 @@ export class JoinGameDialogComponent {
       this.data.isPasswordProtected ? control => Validators.required(control) : null
     );
     this.formGroup.controls.gamePassword.updateValueAndValidity();
+
+    // Escape does what the visible Cancel button does (the dialog itself ignores it).
+    this.dialogRef
+      .keydownEvents()
+      .pipe(
+        filter(event => event.key === 'Escape' && !hasModifierKey(event)),
+        takeUntilDestroyed()
+      )
+      .subscribe(event => {
+        event.preventDefault();
+        this.onCancel();
+      });
   }
 
   onSubmit(): void {
     if (this.formGroup.invalid) {
+      // The error is shown under the field; focusing it gets it read out.
       if (this.formGroup.controls.userName.invalid) {
-        this.notificationService.showError($localize`:@@error.missing_name:Type your name`);
+        this.formGroup.controls.userName.markAsTouched();
+        this.userNameInput()?.nativeElement.focus();
       }
 
       return;

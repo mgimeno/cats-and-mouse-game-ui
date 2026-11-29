@@ -79,5 +79,22 @@ export const itTranslations: TranslationMap = {
 
   'error.missing_name': 'Inserisci il tuo nome',
   'error.missing_team': 'Scegli la tua squadra',
-  'error.error_ocurred': 'Si è verificato un errore'
+  'error.error_ocurred': 'Si è verificato un errore',
+
+  'loader.loading': 'Caricamento…',
+  'play.board_label': 'Scacchiera di gioco',
+  'play.board_instructions':
+    'Usa le frecce per spostarti tra le caselle. Premi Invio o Spazio su uno dei tuoi pezzi per selezionarlo, poi su una casella segnata con un punto per spostarlo lì. Premi Esc per annullare la selezione.',
+  'play.square_cat': 'gatto',
+  'play.square_mouse': 'topo',
+  'play.square_empty': 'vuota',
+  'play.square_selected': 'selezionato',
+  'play.square_can_move': 'può muoversi',
+  'play.square_possible_move': 'mossa possibile',
+  'play.announce_selection_cancelled': 'Selezione annullata',
+  'play.announce_cat_moved': 'Un gatto si è spostato da {$from} a {$to}',
+  'play.announce_mouse_moved': 'Il topo si è spostato da {$from} a {$to}',
+  'play.announce_possible_moves': 'Selezionato. Mosse possibili: {$moves}',
+  'select_team.teams': 'Squadre',
+  'chat.message_label': 'Messaggio della chat'
 };

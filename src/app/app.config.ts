@@ -7,7 +7,7 @@ import {
   provideBrowserGlobalErrorListeners,
   provideZonelessChangeDetection
 } from '@angular/core';
-import { MAT_DIALOG_DEFAULT_OPTIONS } from '@angular/material/dialog';
+import { MAT_DIALOG_DEFAULT_OPTIONS, MatDialogConfig } from '@angular/material/dialog';
 import { provideRouter, withPreloading } from '@angular/router';
 
 import { routes } from './app.routes';
@@ -27,6 +27,21 @@ const createErrorHandler = (): ErrorHandler => {
   };
 };
 
+// Spread Material's own defaults first: a plain object replaces them wholesale, which drops
+// role="dialog", and screen readers then never hear that a dialog opened.
+export const DIALOG_DEFAULT_OPTIONS: MatDialogConfig = {
+  ...new MatDialogConfig(),
+  // Focus the dialog itself, so its title is read first; Escape is handled per dialog.
+  autoFocus: 'dialog',
+  hasBackdrop: true,
+  disableClose: true,
+  height: '100dvh',
+  width: '100dvw',
+  maxHeight: '100dvh',
+  maxWidth: '100dvw',
+  panelClass: 'fullscreen-dialog'
+};
+
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
@@ -42,18 +57,6 @@ export const appConfig: ApplicationConfig = {
 
       await appInitService.init();
     }),
-    {
-      provide: MAT_DIALOG_DEFAULT_OPTIONS,
-      useValue: {
-        autoFocus: false,
-        hasBackdrop: true,
-        disableClose: true,
-        height: '100dvh',
-        width: '100dvw',
-        maxHeight: '100dvh',
-        maxWidth: '100dvw',
-        panelClass: 'fullscreen-dialog'
-      }
-    }
+    { provide: MAT_DIALOG_DEFAULT_OPTIONS, useValue: DIALOG_DEFAULT_OPTIONS }
   ]
 };

@@ -1,3 +1,4 @@
+import { LiveAnnouncer } from '@angular/cdk/a11y';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -34,6 +35,7 @@ export class ChatComponent implements OnInit, OnDestroy {
 
   private readonly signalrService = inject(SignalrService);
   private readonly notificationService = inject(NotificationService);
+  private readonly liveAnnouncer = inject(LiveAnnouncer);
   private readonly unsubscribeCallbacks: (() => void)[] = [];
 
   readonly formGroup = new FormGroup({
@@ -44,6 +46,7 @@ export class ChatComponent implements OnInit, OnDestroy {
   readonly teamEnum = TeamEnum;
   readonly sendPlaceholder = $localize`:@@chat.send_placeholder:Send a message...`;
   readonly sendLabel = $localize`:@@chat.send:Send`;
+  readonly messageLabel = $localize`:@@chat.message_label:Chat message`;
 
   ngOnInit(): void {
     this.unsubscribeCallbacks.push(
@@ -94,6 +97,14 @@ export class ChatComponent implements OnInit, OnDestroy {
   private addMessage(chatLine: IChatLine): void {
     this.chatLines.update(chatLines => [...chatLines.slice(-99), chatLine]);
     this.scrollConversationToBottom();
+
+    // Read out news only: the hub replays the whole conversation on every (re)connection, and
+    // hearing it all again each time would bury the line that actually just arrived.
+    if (!this.signalrService.isReplayingGameFeed) {
+      void this.liveAnnouncer.announce(
+        chatLine.isPlayerMessage ? `${chatLine.userName}: ${chatLine.message}` : chatLine.message
+      );
+    }
   }
 
   private addGameFeedEvent(event: GameFeedEvent): void {
@@ -101,6 +112,7 @@ export class ChatComponent implements OnInit, OnDestroy {
       case 'ChatMessage':
         this.addMessage({
           ...event.message.chatLine,
+          isPlayerMessage: true,
           class: event.message.chatLine.teamId === TeamEnum.Cats ? 'black' : 'white'
         });
         return;

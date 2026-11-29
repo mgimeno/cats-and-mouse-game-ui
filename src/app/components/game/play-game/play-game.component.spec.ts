@@ -1,3 +1,4 @@
+import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { MatBottomSheet } from '@angular/material/bottom-sheet';
@@ -30,8 +31,10 @@ describe('PlayGameComponent', () => {
   let wakeLockService: { setEnabled: ReturnType<typeof vi.fn> };
   let router: { navigate: ReturnType<typeof vi.fn> };
   let notificationService: { showCommonError: ReturnType<typeof vi.fn>; showError: ReturnType<typeof vi.fn> };
+  let liveAnnouncer: { announce: ReturnType<typeof vi.fn> };
 
   beforeEach(async () => {
+    liveAnnouncer = { announce: vi.fn().mockResolvedValue(undefined) };
     subscriptions = new Map();
     turnAlertService = { alert: vi.fn(), clear: vi.fn() };
     wakeLockService = { setEnabled: vi.fn() };
@@ -59,6 +62,7 @@ describe('PlayGameComponent', () => {
         { provide: NotificationService, useValue: notificationService },
         { provide: TurnAlertService, useValue: turnAlertService },
         { provide: WakeLockService, useValue: wakeLockService },
+        { provide: LiveAnnouncer, useValue: liveAnnouncer },
         { provide: MatDialog, useValue: { open: vi.fn() } },
         { provide: MatBottomSheet, useValue: { open: vi.fn(() => ({ afterDismissed: () => of(false) })) } }
       ]
@@ -219,6 +223,121 @@ describe('PlayGameComponent', () => {
     expect(router.navigate).toHaveBeenCalledWith(['/']);
   });
 
+  describe('accessibility', () => {
+    it('names every square with its coordinate, its content and what it can do', () => {
+      component.ngOnInit();
+      emitGameStatus(gameStatusWithOneMovableCat());
+
+      const squares = component.boardSquares();
+
+      expect(squares[0][0].label).toBe('a8, empty');
+      expect(squares[2][1].label).toBe('b6, cat, selected');
+      expect(squares[2][3].label).toBe('d6, cat');
+      expect(squares[3][0].label).toBe('a5, empty, possible move');
+      expect(squares[5][4].label).toBe('e3, mouse');
+      // The only piece that can move is already selected, so pressing it again does nothing.
+      expect(squares[2][1].isActionable).toBe(false);
+      expect(squares[3][0].isActionable).toBe(true);
+      expect(squares[0][0].isActionable).toBe(false);
+    });
+
+    it('marks movable pieces and nothing else as actionable when there is a choice to make', () => {
+      component.ngOnInit();
+      emitGameStatus(gameStatusWithTwoMovableCats());
+
+      const squares = component.boardSquares();
+
+      expect(squares[2][1].label).toBe('b6, cat, can move');
+      expect(squares[2][1].isActionable).toBe(true);
+      expect(squares[2][3].isActionable).toBe(true);
+      expect(squares[5][4].isActionable).toBe(false);
+    });
+
+    it('makes nothing actionable while the opponent is thinking', () => {
+      component.ngOnInit();
+      emitGameStatus(opponentTurn(gameStatusWithTwoMovableCats()));
+
+      expect(
+        component
+          .boardSquares()
+          .flat()
+          .some(square => square.isActionable)
+      ).toBe(false);
+    });
+
+    it('announces whose turn it is when the game loads', () => {
+      component.ngOnInit();
+      emitGameStatus(gameStatusWithOneMovableCat());
+
+      expect(liveAnnouncer.announce).toHaveBeenCalledWith('Your turn! select a cat and then move it', 'polite');
+    });
+
+    it('announces the opponent move followed by the new turn', () => {
+      component.ngOnInit();
+      emitGameStatus(opponentTurn(gameStatusWithOneMovableCat()));
+      liveAnnouncer.announce.mockClear();
+
+      const afterMouseMove = gameStatusWithOneMovableCat();
+      afterMouseMove.players[1].figures[0].position = { rowIndex: 4, columnIndex: 3 };
+      emitGameStatus(afterMouseMove);
+
+      expect(liveAnnouncer.announce).toHaveBeenCalledOnce();
+      expect(liveAnnouncer.announce).toHaveBeenCalledWith(
+        'The mouse moved from e3 to d4. Your turn! select a cat and then move it',
+        'polite'
+      );
+    });
+
+    it('stays silent when a resync brings nothing new', () => {
+      component.ngOnInit();
+      emitGameStatus(gameStatusWithOneMovableCat());
+      liveAnnouncer.announce.mockClear();
+
+      emitGameStatus(gameStatusWithOneMovableCat());
+
+      expect(liveAnnouncer.announce).not.toHaveBeenCalled();
+    });
+
+    it('announces the end of the game assertively', () => {
+      component.ngOnInit();
+      emitGameStatus(gameStatusWithOneMovableCat());
+
+      emitGameStatus({
+        ...gameStatusWithOneMovableCat(),
+        players: [
+          { ...gameStatusWithOneMovableCat().players[0], isWinner: true, isTheirTurn: false },
+          { ...gameStatusWithOneMovableCat().players[1], isTheirTurn: false }
+        ]
+      });
+
+      expect(liveAnnouncer.announce).toHaveBeenLastCalledWith('You win!', 'assertive');
+    });
+
+    it('announces the possible moves of a selected piece and lets Escape cancel the selection', () => {
+      component.ngOnInit();
+      emitGameStatus(gameStatusWithTwoMovableCats());
+
+      component.onChessBoxClicked(2, 1);
+
+      expect(liveAnnouncer.announce).toHaveBeenLastCalledWith('Selected. Possible moves: a5, c5', 'polite');
+
+      component.cancelSelection();
+
+      expect(component.chessBoxCurrentlySelected()).toBeNull();
+      expect(component.chessBoard()[2][1].isFigureSelected).toBe(false);
+      expect(liveAnnouncer.announce).toHaveBeenLastCalledWith('Selection cancelled', 'polite');
+    });
+
+    it('keeps the only movable piece selected on Escape', () => {
+      component.ngOnInit();
+      emitGameStatus(gameStatusWithOneMovableCat());
+
+      component.cancelSelection();
+
+      expect(component.chessBoard()[2][1].isFigureSelected).toBe(true);
+    });
+  });
+
   function emitGameStatus(gameStatus: IGameStatus): void {
     const callback = subscriptions.get('GameStatus');
 
@@ -271,6 +390,16 @@ function gameStatusWithOneMovableCat(): IGameStatus {
           }
         ]
       }
+    ]
+  };
+}
+
+function opponentTurn(gameStatus: IGameStatus): IGameStatus {
+  return {
+    ...gameStatus,
+    players: [
+      { ...gameStatus.players[0], isTheirTurn: false },
+      { ...gameStatus.players[1], isTheirTurn: true }
     ]
   };
 }

@@ -1,8 +1,20 @@
 @use 'functions' as *;
 
+:host {
+  display: block;
+  min-width: 0;
+}
+
+// Every state below is shown by a shape as well as a colour (WCAG 1.4.1, 1.4.11): a dashed ring
+// round a piece that can move, a solid ring round the selected piece and a dot on every square
+// it can move to. The shapes keep at least 3:1 against the square they sit on.
 .box {
+  --board-marker-colour: rgb(43 20 6 / 0.78);
+
   cursor: default;
   user-select: none;
+
+  position: relative;
 
   display: grid;
   place-items: center;
@@ -22,6 +34,16 @@
     filter 160ms ease,
     transform 160ms ease;
 
+  &::after {
+    pointer-events: none;
+    content: none;
+
+    position: absolute;
+    inset: 6%;
+
+    border-radius: 50%;
+  }
+
   &.white {
     background-color: var(--board-light-square-colour);
   }
@@ -37,6 +59,11 @@
       inset 0 0 0 px-to-rem(3px) rgb(255 255 255 / 0.35),
       inset 0 0 px-to-rem(14px) rgb(32 41 45 / 0.32);
 
+    &::after {
+      content: '';
+      border: px-to-rem(2px) dashed var(--board-marker-colour);
+    }
+
     &:hover {
       transform: scale(1.035);
       filter: saturate(1.08);
@@ -49,6 +76,11 @@
     box-shadow:
       inset 0 0 0 px-to-rem(3px) rgb(255 255 255 / 0.35),
       inset 0 0 px-to-rem(14px) rgb(32 41 45 / 0.32);
+
+    &::after {
+      content: '';
+      border: px-to-rem(3px) solid #0f2e19;
+    }
   }
 
   &.box-can-be-new-figure-position {
@@ -57,6 +89,13 @@
     box-shadow:
       inset 0 0 0 px-to-rem(3px) rgb(255 255 255 / 0.35),
       inset 0 0 px-to-rem(14px) rgb(32 41 45 / 0.32);
+
+    &::after {
+      content: '';
+      inset: 36%;
+      background: var(--board-marker-colour);
+      box-shadow: 0 0 0 px-to-rem(3px) rgb(255 247 231 / 0.7);
+    }
 
     &:hover {
       transform: scale(1.035);
@@ -68,5 +107,19 @@
   &.cat-figure {
     background-size: 78%;
     filter: drop-shadow(0 px-to-rem(6px) px-to-rem(6px) rgb(59 27 12 / 0.26));
+  }
+}
+
+// Windows contrast themes repaint backgrounds and drop shadows, which would erase the squares and
+// every highlight. The board keeps its own colours there; the markers switch to system colours.
+@media (forced-colors: active) {
+  .box {
+    --board-marker-colour: CanvasText;
+
+    forced-color-adjust: none;
+
+    &.box-with-figure-is-selected::after {
+      border-color: Highlight;
+    }
   }
 }

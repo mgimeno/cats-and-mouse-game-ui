@@ -1,3 +1,5 @@
+<h1 class="visually-hidden" i18n="@@index.title">Cats & Mouse. Multiplayer Game</h1>
+
 @if (!gameStatus()) {
   <div class="loading-state">
     <app-loader />
@@ -27,22 +29,48 @@
         </div>
       </div>
 
-      <div class="game-board">
-        @for (rowIndex of boardIndexes; track rowIndex) {
-          @for (columnIndex of boardIndexes; track columnIndex) {
-            <app-chess-box
-              [chessBox]="chessBoard()[rowIndex][columnIndex]"
-              [chessBoxCurrentlySelected]="chessBoxCurrentlySelected()"
-              (click)="onChessBoxClicked(rowIndex, columnIndex)"
-            />
-          }
+      <!-- APG grid pattern from @angular/aria: one Tab stop, arrow keys between squares,
+      Home/End and Ctrl+Home/End to the edges. Each square is a native button, so Enter, Space,
+      a tap, a click and voice control ("click c7") all go through the same handler. -->
+      <div
+        class="game-board play-game-board"
+        ngGrid
+        rowWrap="nowrap"
+        colWrap="nowrap"
+        aria-describedby="board-instructions"
+        [aria-label]="boardLabel"
+        (focusin)="onBoardFocusIn($event)"
+      >
+        @for (row of boardSquares(); track rowIndex; let rowIndex = $index) {
+          <div class="board-row" ngGridRow>
+            @for (square of row; track columnIndex; let columnIndex = $index) {
+              <div class="board-cell" ngGridCell>
+                <button
+                  type="button"
+                  class="board-square-button"
+                  ngGridCellWidget
+                  [aria-label]="square.label"
+                  [aria-disabled]="square.isActionable ? null : 'true'"
+                  (click)="onChessBoxClicked(rowIndex, columnIndex)"
+                  (keydown.escape)="cancelSelection()"
+                >
+                  <app-chess-box [chessBox]="square.chessBox" />
+                </button>
+              </div>
+            }
+          </div>
         }
       </div>
+
+      <p id="board-instructions" class="visually-hidden" i18n="@@play.board_instructions">
+        Use the arrow keys to move between squares. Press Enter or Space on one of your pieces to select it, then on a
+        square marked with a dot to move it there. Press Escape to cancel the selection.
+      </p>
     </div>
 
     <div class="options-container">
       <div class="options-buttons">
-        <button type="button" class="how-to-play-btn" mat-button (click)="openHowToPlayDialog()">
+        <button type="button" class="how-to-play-btn" mat-button aria-haspopup="dialog" (click)="openHowToPlayDialog()">
           <div class="f-c-c col-gap-6">
             <mat-icon aria-hidden="true">help</mat-icon>
             <span i18n="@@play.how_to_play">how to play</span>
@@ -69,7 +97,7 @@
         }
 
         @if (!isGameOver()) {
-          <button type="button" mat-button color="warn" (click)="surrender()">
+          <button type="button" mat-button color="warn" aria-haspopup="dialog" (click)="surrender()">
             <div class="f-c-c col-gap-6">
               <mat-icon aria-hidden="true">flag</mat-icon>
               <span i18n="@@play.surrender">surrender</span>

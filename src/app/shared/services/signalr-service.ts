@@ -52,6 +52,7 @@ export class SignalrService {
   private readonly resyncCallbacks = new Set<ResyncCallback>();
   private readonly gameFeedResetCallbacks = new Set<GameFeedResetCallback>();
   private readonly pendingGameFeedEvents = new Map<string, GameFeedEvent[]>();
+  private gameFeedReplayDepth = 0;
   private readonly pendingRetryWakeUps = new Set<() => void>();
 
   private hubConnection: signalR.HubConnection | null = null;
@@ -95,11 +96,25 @@ export class SignalrService {
     this.hubConnection?.off(methodName);
   }
 
+  /**
+   * True while game feed events are history rather than news: the hub replaying the whole feed
+   * while a connection registers, or this service handing a new subscriber what arrived before
+   * it subscribed. Lets screens show those lines without announcing each one again.
+   */
+  get isReplayingGameFeed(): boolean {
+    return this.gameFeedReplayDepth > 0;
+  }
+
   subscribeToGameFeed(callback: GameFeedCallback): () => void {
     this.ensureConnection();
 
     this.gameFeedCallbacks.add(callback);
-    this.replayPendingGameFeedEvents(callback);
+    this.gameFeedReplayDepth++;
+    try {
+      this.replayPendingGameFeedEvents(callback);
+    } finally {
+      this.gameFeedReplayDepth--;
+    }
 
     return () => this.gameFeedCallbacks.delete(callback);
   }
@@ -251,7 +266,14 @@ export class SignalrService {
       this.notifyGameFeedReset();
     }
 
-    const isRegistered = await this.registerConnectionSafely();
+    // The hub replays the whole feed in answer to registering: history, not news.
+    this.gameFeedReplayDepth++;
+    let isRegistered: boolean;
+    try {
+      isRegistered = await this.registerConnectionSafely();
+    } finally {
+      this.gameFeedReplayDepth--;
+    }
 
     // Anything the hub pushed while the transport was down is gone, so subscribers have
     // to refetch. Only once registered, though: without the connection-to-user mapping

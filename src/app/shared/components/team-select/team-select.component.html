@@ -1,33 +1,40 @@
-@if (canSelectTeam()) {
-  <h2 class="text-center" i18n="@@select_team.select">Select a team</h2>
-}
+<!-- Native radio buttons: arrow keys move between the two teams, and screen readers announce
+"radio button, 1 of 2, checked" with the legend as the group name. -->
+<fieldset class="team-fieldset" [attr.aria-describedby]="showRequiredError() ? errorId : null">
+  @if (canSelectTeam()) {
+    <legend class="team-legend text-center" i18n="@@select_team.select">Select a team</legend>
+  } @else {
+    <legend class="visually-hidden" i18n="@@select_team.teams">Teams</legend>
+  }
 
-<div class="teams-container">
-  <button
-    type="button"
-    class="team-box"
-    [class.selected]="isMyTeamSelected(teamEnum.Cats)"
-    [class.clickable]="canSelectTeam()"
-    [class.opponent]="isOpponentTeamSelected(teamEnum.Cats)"
-    [disabled]="!canSelectTeam()"
-    (click)="selectMyTeam(teamEnum.Cats)"
-  >
-    <div class="image cat-figure"></div>
-    <div class="name secondary">{{ getTeamName(teamEnum.Cats) || catsText }}</div>
-  </button>
+  <div class="teams-container">
+    @for (team of teamOptions; track team.value; let isFirst = $first) {
+      @if (!isFirst) {
+        <div class="versus" aria-hidden="true"><b class="secondary">VS</b></div>
+      }
 
-  <div class="versus"><b class="secondary">VS</b></div>
+      <label
+        class="team-box"
+        [class.selected]="isMyTeamSelected(team.value)"
+        [class.clickable]="canSelectTeam()"
+        [class.opponent]="isOpponentTeamSelected(team.value)"
+      >
+        <input
+          #teamRadio
+          type="radio"
+          class="visually-hidden"
+          [attr.name]="radioGroupName"
+          [value]="team.value"
+          [formControl]="formGroup().controls.teamId"
+          [attr.aria-invalid]="showRequiredError() ? 'true' : null"
+        />
+        <span role="img" [class]="'image ' + team.figureClass" [aria-label]="team.label"></span>
+        <span class="name secondary">{{ getTeamName(team.value) || team.label }}</span>
+      </label>
+    }
+  </div>
 
-  <button
-    type="button"
-    class="team-box"
-    [class.selected]="isMyTeamSelected(teamEnum.Mouse)"
-    [class.clickable]="canSelectTeam()"
-    [class.opponent]="isOpponentTeamSelected(teamEnum.Mouse)"
-    [disabled]="!canSelectTeam()"
-    (click)="selectMyTeam(teamEnum.Mouse)"
-  >
-    <div class="image mouse-figure"></div>
-    <div class="name secondary">{{ getTeamName(teamEnum.Mouse) || mouseText }}</div>
-  </button>
-</div>
+  @if (showRequiredError()) {
+    <p class="team-error" i18n="@@error.missing_team" [id]="errorId">Select a team</p>
+  }
+</fieldset>
