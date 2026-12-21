@@ -128,7 +128,7 @@ jobs:
   unit-test:
     working_directory: ~/<< pipeline.parameters.project-folder >>
     docker:
-      - image: cimg/node:26.13.0
+      - image: cimg/node:26.15.1
     # Gen2 Arm: newer CPUs for less than half the credits of the Gen1 class. Every job in this
     # file runs on Gen2; the Gen1 fallback is the same name without `.gen2`.
     resource_class: arm.medium.gen2
@@ -155,7 +155,7 @@ jobs:
   build:
     working_directory: ~/<< pipeline.parameters.project-folder >>
     docker:
-      - image: cimg/node:26.13.0
+      - image: cimg/node:26.15.1
     # The build and the brotli pass use every core they get, and 4 Gen2 vCPUs still cost less
     # than the 2 Gen1 ones this job ran on before.
     resource_class: arm.large.gen2
