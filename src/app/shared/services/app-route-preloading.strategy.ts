@@ -2,6 +2,12 @@ import { DestroyRef, inject, Injectable, Injector } from '@angular/core';
 import { type PreloadingStrategy, type Route, RouterPreloader } from '@angular/router';
 import { catchError, EMPTY, Observable, type Subscriber, type Subscription } from 'rxjs';
 
+/**
+ * How long a preloading pass leaves to the page just opened before its first route, where the browser
+ * has no `requestIdleCallback` to tell idle time by (Safari).
+ */
+const PASS_HEAD_START_MS = 2000;
+
 interface AppRoutePreloadData {
   preload?: boolean;
   preloadPriority?: number;
@@ -27,6 +33,9 @@ export class AppRoutePreloadingStrategy implements PreloadingStrategy {
   private activeTask?: AppRoutePreloadTask;
   private drainScheduled = false;
   private nextOrder = 0;
+
+  /** When the preloading pass under way started, which its routes wait from (`waitForIdle`). */
+  private passStartedAt = 0;
 
   constructor() {
     if (typeof window === 'undefined') {
@@ -67,6 +76,11 @@ export class AppRoutePreloadingStrategy implements PreloadingStrategy {
         priority: data.preloadPriority ?? 0,
         subscriber
       };
+
+      // The router hands over all the routes of a pass at once: the first one starts it.
+      if (!this.activeTask && !this.queue.length) {
+        this.passStartedAt = performance.now();
+      }
 
       this.queue.push(task);
       this.sortQueue();
@@ -157,11 +171,14 @@ export class AppRoutePreloadingStrategy implements PreloadingStrategy {
 
     task.done = true;
     task.subscription?.unsubscribe();
-    task.subscriber.complete();
 
     if (this.activeTask === task) {
       this.activeTask = undefined;
     }
+
+    // Only now that it is no longer the active one: where another navigation has ended meanwhile, the
+    // last route of a pass completing starts the next pass within this call.
+    task.subscriber.complete();
 
     if (this.queue.length) {
       this.scheduleDrain();
@@ -218,7 +235,8 @@ export class AppRoutePreloadingStrategy implements PreloadingStrategy {
         return;
       }
 
-      win.setTimeout(() => resolve(), 2000);
+      // Once for the whole pass, rather than before each of its routes.
+      win.setTimeout(() => resolve(), Math.max(0, PASS_HEAD_START_MS - (performance.now() - this.passStartedAt)));
     });
   }
 }
