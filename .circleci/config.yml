@@ -186,16 +186,17 @@ jobs:
       # The deploy script runs on the server, so it comes from the commit itself, never from the
       # build job's workspace: every dependency runs code in the build job (install scripts, the
       # build), and a compromised one could rewrite the script there and get a shell on the box.
-      # Checked out before the workspace is attached, which only adds the built `dist/`.
+      # The workspace is unpacked beside the checkout, not over it: the build job decides what is in it,
+      # so it could hold a script of the same name.
       - checkout
       - attach_workspace:
-          at: ~/<< pipeline.parameters.project-folder >>
+          at: ~/build
       - connect-to-pi
       - run:
           name: Deploy to server
           no_output_timeout: 5m
           command: |
-            BUILD_DIST_FOLDER="<< pipeline.parameters.build-dist-folder >>"
+            BUILD_DIST_FOLDER="$HOME/build/<< pipeline.parameters.build-dist-folder >>"
             PROJECT_FOLDER="<< pipeline.parameters.project-folder >>"
             SERVER_BASE_FOLDER="<< pipeline.parameters.server-base-folder >>"
             TEMP_UPLOAD_PREFIX="${PROJECT_FOLDER}<< pipeline.parameters.temp-upload-folder-slug >>-"
@@ -217,7 +218,7 @@ jobs:
 
             # Zip and upload
             rm -f "$DEPLOY_ZIP"
-            (cd "$BUILD_DIST_FOLDER" && zip -qr "../$DEPLOY_ZIP" .)
+            (cd "$BUILD_DIST_FOLDER" && zip -qr "$OLDPWD/$DEPLOY_ZIP" .)
             scp "$DEPLOY_ZIP" "pi:$REMOTE_TEMP_DIR/"
 
             # Merge release into live folder. Old immutable chunks are retained and cleaned after retention.
