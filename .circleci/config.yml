@@ -148,9 +148,13 @@ jobs:
       - run:
           name: Audit production dependencies
           command: npm audit --omit=dev --audit-level=high
+      # Vitest starts one worker fewer than there are CPUs: on this machine's 2 vCPUs a single one, which
+      # would run the spec files one after another. Raise it along with the resource class.
       - run:
           name: Test
           command: npm test
+          environment:
+            VITEST_MAX_WORKERS: "2"
 
   build:
     working_directory: ~/<< pipeline.parameters.project-folder >>
