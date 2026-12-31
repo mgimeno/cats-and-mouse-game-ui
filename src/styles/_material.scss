@@ -3,7 +3,7 @@
 .mat-mdc-dialog-container .mdc-dialog__surface,
 .mat-bottom-sheet-container {
   color: #2c221b;
-  background: linear-gradient(180deg, var(--surface-colour) 0%, #f4dfb7 100%) !important;
+  background: var(--dialog-background) !important;
 }
 
 .cdk-overlay-pane.fullscreen-dialog {

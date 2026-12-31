@@ -8,7 +8,6 @@ html {
   color: #2c221b;
   color-scheme: light;
   background: var(--primary-colour-dark);
-  background-attachment: fixed;
 }
 
 body {
@@ -23,10 +22,32 @@ body {
     'Segoe UI',
     sans-serif;
 
-  background:
-    linear-gradient(135deg, rgb(77 39 19 / 0.2) 0%, rgb(37 122 72 / 0.1) 46%, rgb(185 131 24 / 0.14) 100%),
-    linear-gradient(180deg, #f9ebcb 0%, #e9d4aa 48%, #d7e4d2 100%);
-  background-attachment: fixed;
+  // The backdrop stays still while the page scrolls over it. A fixed element rather than
+  // `background-attachment: fixed`, which repaints the page on every frame of a scroll: this is
+  // painted once and only ever composited again.
+  &::before {
+    pointer-events: none;
+    content: '';
+
+    position: fixed;
+    z-index: -1;
+    inset: 0 0 auto;
+
+    // The largest the viewport gets, so a phone's collapsing address bar never resizes it.
+    height: 100lvh;
+
+    background: var(--page-background);
+  }
+
+  // Not on iOS (the only place with this property), which never kept a background still either: its
+  // floating toolbar would show a gap below a fixed element. There the page carries it along.
+  @supports (-webkit-touch-callout: none) {
+    background: var(--page-background);
+
+    &::before {
+      content: none;
+    }
+  }
 }
 
 app-root {

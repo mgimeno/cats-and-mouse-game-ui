@@ -46,10 +46,43 @@
   box-shadow: 0 px-to-rem(14px) px-to-rem(30px) rgb(77 39 19 / 0.12);
 }
 
-table {
+.games-table {
   table-layout: fixed;
-  width: 100% !important;
-  min-width: 0 !important;
+  border-spacing: 0;
+
+  width: 100%;
+
+  font-family: Roboto, sans-serif;
+  font-size: px-to-rem(14px);
+  color: rgb(0 0 0 / 0.87);
+
+  background: #fff;
+
+  -webkit-font-smoothing: antialiased;
+
+  th,
+  td {
+    overflow: hidden;
+
+    height: px-to-rem(52px);
+    padding: 0 px-to-rem(16px);
+    border-bottom: px-to-rem(1px) solid rgb(0 0 0 / 0.12);
+
+    line-height: px-to-rem(20px);
+    text-overflow: ellipsis;
+    letter-spacing: px-to-rem(0.25px);
+  }
+
+  th {
+    height: px-to-rem(56px);
+    font-weight: 500;
+    text-align: start;
+    letter-spacing: px-to-rem(0.1px);
+  }
+
+  tr:last-child td {
+    border-bottom: 0;
+  }
 
   .cat-figure,
   .mouse-figure {

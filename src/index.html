@@ -61,6 +61,37 @@
   </head>
 
   <body>
-    <app-root></app-root>
+    <!-- Painted while the bundle is still downloading: the build inlines the styles of whatever is in this file.
+    polyfills.ts, the first script to know the player's language, fills in the title, and StartupScreenService takes
+    the screen down. The loader is LoaderComponent's markup. -->
+    <div id="startup-screen" class="startup-screen" role="status">
+      <p id="startup-screen-title" class="startup-screen-title"></p>
+
+      <div class="loader-container">
+        <div class="loader" aria-hidden="true">
+          <div class="track">
+            <div class="mouse"></div>
+          </div>
+
+          <div class="face">
+            <div class="ears-container"></div>
+
+            <div class="eyes-container">
+              <div class="eye"></div>
+              <div class="eye"></div>
+            </div>
+
+            <div class="phiz">
+              <div class="nose"></div>
+              <div class="lip"></div>
+              <div class="mouth"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Inert while the startup screen covers it. -->
+    <app-root inert></app-root>
   </body>
 </html>

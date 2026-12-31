@@ -1,0 +1,30 @@
+@use 'functions' as *;
+
+// The "Connecting to server" screen in index.html. It looks like the full-screen dialog that says the
+// same whenever the connection drops later on.
+.startup-screen {
+  position: fixed;
+  z-index: 1;
+  inset: 0;
+
+  overflow-y: auto;
+
+  padding: clamp(px-to-rem(14px), 4vw, px-to-rem(28px)) px-to-rem(30px);
+
+  background: var(--dialog-background);
+}
+
+.startup-screen-title {
+  margin-bottom: px-to-rem(100px) !important;
+  padding: 0 px-to-rem(24px) px-to-rem(9px);
+  font-family: Roboto, sans-serif;
+  letter-spacing: 0.0125em;
+
+  // The line of a Material dialog title. It also holds the place until the text is filled in, so that
+  // nothing moves when it is.
+  &::before {
+    content: '';
+    display: inline-block;
+    height: px-to-rem(40px);
+  }
+}

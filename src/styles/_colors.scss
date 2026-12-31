@@ -9,6 +9,10 @@
   --surface-colour: #fff7e7;
   --surface-colour-strong: #f7e3be;
   --surface-colour-muted: #ead0a3;
+  --page-background:
+    linear-gradient(135deg, rgb(77 39 19 / 0.2) 0%, rgb(37 122 72 / 0.1) 46%, rgb(185 131 24 / 0.14) 100%),
+    linear-gradient(180deg, #f9ebcb 0%, #e9d4aa 48%, #d7e4d2 100%);
+  --dialog-background: linear-gradient(180deg, var(--surface-colour) 0%, #f4dfb7 100%);
   --success-colour: #257a48;
   --error-colour: #b8374a;
   --warn-colour: #b98318;

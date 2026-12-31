@@ -2,6 +2,8 @@ import { DestroyRef, inject, Injectable, Injector } from '@angular/core';
 import { type PreloadingStrategy, type Route, RouterPreloader } from '@angular/router';
 import { catchError, EMPTY, Observable, type Subscriber, type Subscription } from 'rxjs';
 
+import { whenIdle } from '../utils/when-idle';
+
 /**
  * How long a preloading pass leaves to the page just opened before its first route, where the browser
  * has no `requestIdleCallback` to tell idle time by (Safari).
@@ -221,22 +223,7 @@ export class AppRoutePreloadingStrategy implements PreloadingStrategy {
   }
 
   private waitForIdle(): Promise<void> {
-    if (typeof window === 'undefined') {
-      return Promise.resolve();
-    }
-
-    return new Promise(resolve => {
-      const win = window as Window & {
-        requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
-      };
-
-      if (win.requestIdleCallback) {
-        win.requestIdleCallback(() => resolve(), { timeout: 5000 });
-        return;
-      }
-
-      // Once for the whole pass, rather than before each of its routes.
-      win.setTimeout(() => resolve(), Math.max(0, PASS_HEAD_START_MS - (performance.now() - this.passStartedAt)));
-    });
+    // Once for the whole pass, rather than before each of its routes.
+    return whenIdle(Math.max(0, PASS_HEAD_START_MS - (performance.now() - this.passStartedAt)));
   }
 }

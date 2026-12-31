@@ -1,7 +1,8 @@
 @use 'functions' as *;
 
 h1,
-.mat-mdc-dialog-title {
+.mat-mdc-dialog-title,
+.startup-screen-title {
   margin: clamp(px-to-rem(24px), 5vw, px-to-rem(42px)) 0 clamp(px-to-rem(28px), 5vw, px-to-rem(46px)) !important;
   font-size: clamp(1.22rem, 3.2vw, 1.48rem) !important;
   font-weight: 500 !important;

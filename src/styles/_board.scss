@@ -45,6 +45,10 @@
 // Play board: rows exist for the ARIA grid structure (grid > row > gridcell). Subgrid keeps
 // every square on the board's own 8 columns, exactly as when the squares were direct children.
 .play-game-board {
+  // A quick tap on a piece and then on the square next to it is a double tap to Safari on iOS, which
+  // then zooms the page or swallows the second tap, and with it the move. Pinching still zooms.
+  touch-action: manipulation;
+
   .board-row {
     display: grid;
     grid-column: 1 / -1;

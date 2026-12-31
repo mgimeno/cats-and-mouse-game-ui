@@ -31,6 +31,7 @@ const RECONNECT_MAX_DELAY_HIDDEN_MS = 300_000;
 const CONNECTION_ATTEMPT_TIMEOUT_MS = 10_000;
 const CONNECTION_RETRY_TIMEOUT_MS = 20_000;
 const CONNECTION_PROBE_TIMEOUT_MS = 5_000;
+const UNANSWERED_CALL_SUSPICION_MS = 3_000;
 // A momentary tab switch cannot outlive the transport, so it is not worth a round trip.
 const FOREGROUND_RECOVERY_MIN_HIDDEN_MS = 2_000;
 
@@ -95,6 +96,11 @@ export class SignalrService {
     void this.start();
   }
 
+  /** Resolves once connected, by when the hub has pushed the lobby or the game in progress by itself. */
+  whenConnected(): Promise<void> {
+    return this.start();
+  }
+
   subscribeToMethod<T>(methodName: string, callback: HubCallback<T>): () => void {
     // Kept here as well as on the connection, which is replaced after every drop.
     const callbacks = this.methodCallbacks.get(methodName) ?? new Set();
@@ -157,12 +163,19 @@ export class SignalrService {
   ): Promise<TResponse> {
     await this.start();
 
-    const connection = this.ensureConnection();
-    if (parameters === undefined || parameters === null) {
-      return connection.invoke<TResponse>(method);
-    }
+    // A socket can die without a word, which nothing else notices for two minutes. Meanwhile the screen
+    // may show as done what never reached the hub, like a piece on its new square.
+    const suspicionTimeoutId = window.setTimeout(
+      (): void => void this.recoverConnection(),
+      UNANSWERED_CALL_SUSPICION_MS
+    );
+    const args = parameters === undefined || parameters === null ? [] : [parameters];
 
-    return connection.invoke<TResponse>(method, parameters);
+    try {
+      return await this.ensureConnection().invoke<TResponse>(method, ...args);
+    } finally {
+      window.clearTimeout(suspicionTimeoutId);
+    }
   }
 
   private ensureConnection(): signalR.HubConnection {

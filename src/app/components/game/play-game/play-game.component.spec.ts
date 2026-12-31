@@ -22,9 +22,11 @@ describe('PlayGameComponent', () => {
   let component: PlayGameComponent;
   let signalrService: {
     isConnected: boolean;
+    whenConnected: ReturnType<typeof vi.fn>;
     sendMessage: ReturnType<typeof vi.fn>;
     subscribeToMethod: ReturnType<typeof vi.fn>;
     onResync: ReturnType<typeof vi.fn>;
+    onGameFeedReset: ReturnType<typeof vi.fn>;
   };
   let subscriptions: Map<string, (message: unknown) => void>;
   let resync: () => void;
@@ -42,15 +44,21 @@ describe('PlayGameComponent', () => {
 
     signalrService = {
       isConnected: true,
+      whenConnected: vi.fn().mockResolvedValue(undefined),
       sendMessage: vi.fn().mockResolvedValue(undefined),
       subscribeToMethod: vi.fn((methodName: string, callback: (message: unknown) => void) => {
-        subscriptions.set(methodName, callback);
+        const earlier = subscriptions.get(methodName);
+        subscriptions.set(methodName, message => {
+          earlier?.(message);
+          callback(message);
+        });
         return vi.fn();
       }),
       onResync: vi.fn((callback: () => void) => {
         resync = callback;
         return vi.fn();
-      })
+      }),
+      onGameFeedReset: vi.fn(() => vi.fn())
     };
     router = { navigate: vi.fn().mockResolvedValue(true) };
     notificationService = { showCommonError: vi.fn(), showError: vi.fn() };
@@ -87,7 +95,6 @@ describe('PlayGameComponent', () => {
 
     emitGameStatus(gameStatusWithOneMovableCat());
 
-    expect(signalrService.sendMessage).toHaveBeenCalledWith('SendInProgressGameStatusToCaller');
     expect(component.gameStatus()?.gameId).toBe('game-1');
     expect(component.turnInfoState()).toBe('MyTurn');
     expect(component.gameInfo()).toEqual({
@@ -169,8 +176,9 @@ describe('PlayGameComponent', () => {
     expect(wakeLockService.setEnabled).toHaveBeenLastCalledWith(false);
   });
 
-  it('subscribes to game status before requesting the current game', () => {
-    component.ngOnInit();
+  it('subscribes to game status before requesting the current game', async () => {
+    fixture.detectChanges();
+    await settle();
 
     expect(signalrService.subscribeToMethod).toHaveBeenCalledWith('GameStatus', expect.any(Function));
     expect(signalrService.subscribeToMethod.mock.invocationCallOrder[0]).toBeLessThan(
@@ -178,19 +186,122 @@ describe('PlayGameComponent', () => {
     );
   });
 
+  it('opens on the game the hub pushed while the lobby was still on screen, without asking for it again', async () => {
+    emitGameStatus(gameStatusWithOneMovableCat());
+
+    fixture.detectChanges();
+
+    expect(component.gameStatus()?.gameId).toBe('game-1');
+    await settle();
+    expect(signalrService.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('gives the hub the chance to push the game by itself before asking for it', async () => {
+    let connect: () => void = () => undefined;
+    signalrService.whenConnected.mockReturnValue(new Promise<void>(resolve => (connect = resolve)));
+
+    fixture.detectChanges();
+    await settle();
+    expect(signalrService.sendMessage).not.toHaveBeenCalled();
+
+    connect();
+    await settle();
+    expect(signalrService.sendMessage).toHaveBeenCalledExactlyOnceWith('SendInProgressGameStatusToCaller');
+  });
+
   it('selects among multiple movable figures and sends the selected move', () => {
     component.ngOnInit();
     emitGameStatus(gameStatusWithTwoMovableCats());
 
     component.onChessBoxClicked(2, 1);
+    expect(component.chessBoard()[2][1].isFigureSelected).toBe(true);
+
     component.onChessBoxClicked(3, 0);
 
-    expect(component.chessBoard()[2][1].isFigureSelected).toBe(true);
     expect(signalrService.sendMessage).toHaveBeenCalledWith('Move', {
       figureId: 1,
       rowIndex: 3,
       columnIndex: 0
     });
+  });
+
+  describe('a move the hub has not answered yet', () => {
+    let rejectMove: (reason: Error) => void;
+
+    beforeEach(() => {
+      signalrService.sendMessage.mockReturnValue(new Promise((_, reject) => (rejectMove = reject)));
+      fixture.detectChanges();
+      emitGameStatus(gameStatusWithTwoMovableCats());
+      component.onChessBoxClicked(2, 1);
+      component.onChessBoxClicked(3, 0);
+    });
+
+    it('is on the board at once, with nothing left to press', () => {
+      expect(component.chessBoard()[2][1].figure).toBeNull();
+      expect(component.chessBoard()[3][0].figure?.id).toBe(1);
+      expect(
+        component
+          .boardSquares()
+          .flat()
+          .some(square => square.isActionable)
+      ).toBe(false);
+      // Whose turn it is stays for the hub to say: this move may have won the game.
+      expect(component.gameInfo().header).toBe('Your turn!');
+    });
+
+    it('is not sent again by a second tap on the square', () => {
+      component.onChessBoxClicked(3, 0);
+
+      expect(sentMoves()).toBe(1);
+    });
+
+    it('is confirmed by the status that has it, and the next turn can be played before the answer comes', () => {
+      const afterBothMoved = gameStatusWithTwoMovableCats();
+      afterBothMoved.players[0].figures[0].position = { rowIndex: 3, columnIndex: 0 };
+      afterBothMoved.players[0].figures[0].canMoveToPositions = [{ rowIndex: 4, columnIndex: 1 }];
+      emitGameStatus(afterBothMoved);
+
+      component.onChessBoxClicked(3, 0);
+      component.onChessBoxClicked(4, 1);
+
+      expect(sentMoves()).toBe(2);
+    });
+
+    it('stays on the board when a status arrives that the hub sent before it', () => {
+      emitGameStatus(gameStatusWithTwoMovableCats());
+
+      expect(component.chessBoard()[2][1].figure).toBeNull();
+      expect(component.chessBoard()[3][0].figure?.id).toBe(1);
+    });
+
+    it('is taken back, with an error, when the hub refuses it', async () => {
+      rejectMove(new Error('This figure cannot be moved to that position'));
+      await settle();
+
+      expect(component.chessBoard()[2][1].figure?.id).toBe(1);
+      expect(component.chessBoard()[3][0].figure).toBeNull();
+      expect(component.boardSquares()[2][1].isActionable).toBe(true);
+      expect(notificationService.showCommonError).toHaveBeenCalledOnce();
+    });
+
+    it('waits for the next status when the socket drops with the answer, since the move may have been made', async () => {
+      signalrService.isConnected = false;
+      rejectMove(new Error('Invocation canceled'));
+      await settle();
+
+      expect(component.chessBoard()[3][0].figure?.id).toBe(1);
+      expect(notificationService.showCommonError).not.toHaveBeenCalled();
+
+      emitGameStatus(gameStatusWithTwoMovableCats());
+
+      expect(component.chessBoard()[2][1].figure?.id).toBe(1);
+      expect(component.chessBoard()[3][0].figure).toBeNull();
+      expect(component.boardSquares()[2][1].isActionable).toBe(true);
+    });
+
+    function sentMoves(): number {
+      return signalrService.sendMessage.mock.calls.filter(([method]) => method === 'Move').length;
+    }
   });
 
   it('does not select or move when it is not this player turn', () => {
@@ -225,8 +336,7 @@ describe('PlayGameComponent', () => {
 
     expect(component.isRematchButtonVisible()).toBe(true);
     expect(component.isRematchButtonEnabled()).toBe(false);
-    expect(signalrService.sendMessage).toHaveBeenCalledTimes(2);
-    expect(signalrService.sendMessage).toHaveBeenLastCalledWith('PlayerWantsToRematch', { gameId: 'game-1' });
+    expect(signalrService.sendMessage).toHaveBeenCalledExactlyOnceWith('PlayerWantsToRematch', { gameId: 'game-1' });
 
     emitGameStatus(gameStatusWithOneMovableCat());
 
@@ -256,8 +366,8 @@ describe('PlayGameComponent', () => {
   it('routes home and shows an error when loading the in-progress game fails', async () => {
     signalrService.sendMessage.mockRejectedValueOnce(new Error('missing'));
 
-    component.ngOnInit();
-    await Promise.resolve();
+    fixture.detectChanges();
+    await settle();
 
     expect(notificationService.showCommonError).toHaveBeenCalledOnce();
     expect(router.navigate).toHaveBeenCalledWith(['/']);
@@ -267,8 +377,8 @@ describe('PlayGameComponent', () => {
     signalrService.sendMessage.mockRejectedValueOnce(new Error('Invocation canceled'));
     signalrService.isConnected = false;
 
-    component.ngOnInit();
-    await Promise.resolve();
+    fixture.detectChanges();
+    await settle();
 
     expect(notificationService.showCommonError).not.toHaveBeenCalled();
     expect(router.navigate).not.toHaveBeenCalled();
@@ -380,7 +490,7 @@ describe('PlayGameComponent', () => {
     });
 
     it('keeps the only movable piece selected on Escape', () => {
-      component.ngOnInit();
+      fixture.detectChanges();
       emitGameStatus(gameStatusWithOneMovableCat());
 
       component.cancelSelection();
@@ -388,6 +498,10 @@ describe('PlayGameComponent', () => {
       expect(component.chessBoard()[2][1].isFigureSelected).toBe(true);
     });
   });
+
+  function settle(): Promise<void> {
+    return new Promise(resolve => setTimeout(resolve));
+  }
 
   function emitGameStatus(gameStatus: IGameStatus): void {
     const callback = subscriptions.get('GameStatus');

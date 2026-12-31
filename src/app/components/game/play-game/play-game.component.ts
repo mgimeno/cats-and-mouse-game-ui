@@ -20,11 +20,12 @@ import { ChessBoxComponent } from '../chess-box/chess-box.component';
 import { COMMON_CONSTANTS } from '../../../shared/constants/common';
 import { CommonHelper } from 'src/app/shared/utils/common-util';
 import { FigureTypeEnum } from 'src/app/shared/enums/figure-type.enum';
+import { GameStateService } from 'src/app/shared/services/game-state.service';
 import { ConfirmationDialogComponent } from 'src/app/shared/components/confirmation-dialog/confirmation-dialog.component';
 import { type IChessBox } from '../../../shared/interfaces/chess-box.interface';
 import { type IFigure } from '../../../shared/interfaces/figure.interface';
+import { type IFigurePosition } from '../../../shared/interfaces/figure-position.interface';
 import { type IGameStatus } from '../../../shared/interfaces/game-status.interface';
-import { type IGameStatusMessage } from '../../../shared/interfaces/game-status-message.interface';
 import { type IPlayer } from 'src/app/shared/interfaces/player.interface';
 import { type IPlayerHasInProgressGameMessage } from 'src/app/shared/interfaces/player-has-in-progress-game-message';
 import { HowToPlayDialogComponent } from '../../how-to-play-dialog/how-to-play-dialog.component';
@@ -48,6 +49,13 @@ export interface BoardSquare {
   label: string;
   /** Whether pressing the square does anything right now. */
   isActionable: boolean;
+}
+
+/** A move the board already shows while the hub has yet to confirm it. */
+interface PendingMove extends IFigurePosition {
+  figureId: number;
+  /** The socket dropped before the answer came, so the move may or may not have been made. */
+  isAnswerLost?: boolean;
 }
 
 const BOARD_COLUMN_NAMES = 'abcdefgh';
@@ -78,6 +86,7 @@ enum TurnInfoStateEnum {
 })
 export class PlayGameComponent implements OnInit, OnDestroy {
   private readonly signalrService = inject(SignalrService);
+  private readonly gameStateService = inject(GameStateService);
   private readonly router = inject(Router);
   private readonly notificationService = inject(NotificationService);
   private readonly dialog = inject(MatDialog);
@@ -98,13 +107,20 @@ export class PlayGameComponent implements OnInit, OnDestroy {
   readonly gameInfo = computed(() => this.buildGameInfo());
   readonly boardSquares = computed(() => this.buildBoardSquares());
 
+  private readonly pendingMove = signal<PendingMove | null>(null);
+
   ngOnInit(): void {
     this.unsubscribeCallbacks.push(
-      this.signalrService.subscribeToMethod<IGameStatusMessage>('GameStatus', message => {
+      this.gameStateService.subscribeToGameStatus(gameStatus => {
         const previousGameStatus = this.gameStatus();
         const previousTurnInfoState = this.turnInfoState();
 
-        this.gameStatus.set(message.gameStatus);
+        // Any other status was sent before the hub got to the move, and the board goes on showing it.
+        if (this.pendingMove()?.isAnswerLost || this.hasPendingMoveBeenMade(gameStatus)) {
+          this.pendingMove.set(null);
+        }
+
+        this.gameStatus.set(gameStatus);
         this.chessBoxCurrentlySelected.set(null);
         this.updateChessBoard();
         this.alertUserIfItsTheirTurnOrGameOver();
@@ -133,11 +149,17 @@ export class PlayGameComponent implements OnInit, OnDestroy {
       })
     );
 
-    this.requestInProgressGame();
+    // The hub has usually pushed the game before this screen opened: when somebody joined it, or in answer
+    // to registering. What it leaves to be asked for is a finished game that the player reloads the page on.
+    void this.signalrService.whenConnected().then(() => {
+      if (!this.gameStatus()) {
+        this.requestInProgressGame();
+      }
+    });
   }
 
   onChessBoxClicked(rowIndex: number, columnIndex: number): void {
-    if (!this.isMyTurn()) {
+    if (!this.canPlay()) {
       return;
     }
 
@@ -342,15 +364,15 @@ export class PlayGameComponent implements OnInit, OnDestroy {
   }
 
   private buildBoardSquares(): BoardSquare[][] {
-    const isMyTurn = this.isMyTurn();
-    const canChooseBetweenFigures = isMyTurn && this.getNumberOfMyFiguresThatICanMove() > 1;
+    const canPlay = this.canPlay();
+    const canChooseBetweenFigures = canPlay && this.getNumberOfMyFiguresThatICanMove() > 1;
 
     return this.chessBoard().map((row, rowIndex) =>
       row.map((chessBox, columnIndex) => ({
         chessBox,
         label: this.describeSquare(chessBox, rowIndex, columnIndex),
         isActionable:
-          isMyTurn &&
+          canPlay &&
           (chessBox.canBeNewPositionForSelectedFigure || (chessBox.canFigureBeSelected && canChooseBetweenFigures))
       }))
     );
@@ -465,6 +487,11 @@ export class PlayGameComponent implements OnInit, OnDestroy {
     return gameStatus;
   }
 
+  /** Not while a move is on its way: a second tap on the square would send it again, and be refused. */
+  private canPlay(): boolean {
+    return this.isMyTurn() && !this.pendingMove();
+  }
+
   private amICatsPlayer(): boolean {
     return this.getMyPlayer().teamId === TeamEnum.Cats;
   }
@@ -506,10 +533,16 @@ export class PlayGameComponent implements OnInit, OnDestroy {
       return null;
     }
 
+    const pendingMove = this.pendingMove();
+
     return (
       gameStatus.players
         .flatMap(player => player.figures)
-        .find(figure => figure.position.rowIndex === rowIndex && figure.position.columnIndex === columnIndex) ?? null
+        .find(figure => {
+          const position = figure.id === pendingMove?.figureId ? pendingMove : figure.position;
+
+          return position.rowIndex === rowIndex && position.columnIndex === columnIndex;
+        }) ?? null
     );
   }
 
@@ -523,7 +556,7 @@ export class PlayGameComponent implements OnInit, OnDestroy {
           figure,
           isFigureSelected: false,
           canFigureBeSelected:
-            this.isMyTurn() && !!figure && this.isMyFigure(figure.id) && figure.canMoveToPositions.length > 0,
+            this.canPlay() && !!figure && this.isMyFigure(figure.id) && figure.canMoveToPositions.length > 0,
           canBeNewPositionForSelectedFigure: false
         };
       })
@@ -531,7 +564,7 @@ export class PlayGameComponent implements OnInit, OnDestroy {
 
     this.chessBoard.set(nextBoard);
 
-    if (this.isMyTurn() && this.getNumberOfMyFiguresThatICanMove() === 1) {
+    if (this.canPlay() && this.getNumberOfMyFiguresThatICanMove() === 1) {
       const onlyFigureThatICanMove = this.getMyPlayer().figures.find(figure => figure.canMoveToPositions.length > 0);
       if (onlyFigureThatICanMove) {
         this.applySelection(
@@ -592,15 +625,39 @@ export class PlayGameComponent implements OnInit, OnDestroy {
       return;
     }
 
-    this.signalrService
-      .sendMessage('Move', {
-        figureId: selectedFigure.id,
-        rowIndex,
-        columnIndex
-      })
-      .catch(reason => {
-        console.error(reason);
-        this.notificationService.showCommonError();
-      });
+    // The hub itself listed this square as one the piece can move to, so the board does not wait a round
+    // trip to show it there. Whose turn it is, and whether that won the game, stays for the hub to say.
+    const move = { figureId: selectedFigure.id, rowIndex, columnIndex };
+    this.showPendingMove(move);
+
+    this.signalrService.sendMessage('Move', move).catch(reason => {
+      console.error(reason);
+
+      // Taking the move back could be wrong. The reconnection brings a status, and that one knows.
+      if (!this.signalrService.isConnected) {
+        this.pendingMove.set({ ...move, isAnswerLost: true });
+        return;
+      }
+
+      this.showPendingMove(null);
+      this.notificationService.showCommonError();
+    });
+  }
+
+  private hasPendingMoveBeenMade(gameStatus: IGameStatus): boolean {
+    const move = this.pendingMove();
+
+    return gameStatus.players
+      .flatMap(player => player.figures)
+      .some(
+        ({ id, position }) =>
+          id === move?.figureId && position.rowIndex === move.rowIndex && position.columnIndex === move.columnIndex
+      );
+  }
+
+  private showPendingMove(move: PendingMove | null): void {
+    this.pendingMove.set(move);
+    this.chessBoxCurrentlySelected.set(null);
+    this.updateChessBoard();
   }
 }

@@ -1,7 +1,7 @@
 import { DestroyRef, Injectable, effect, inject, signal } from '@angular/core';
 import { Title } from '@angular/platform-browser';
 
-import { COMMON_CONSTANTS } from '../constants/common';
+import { BEEP_AUDIO_DATA } from '../constants/beep-audio.constants';
 import { PageVisibilityService } from './page-visibility.service';
 
 const TITLE_SEPARATOR = ' · ';
@@ -20,7 +20,7 @@ export class TurnAlertService {
   private readonly pageVisibilityService = inject(PageVisibilityService);
   private readonly title = inject(Title);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly beepAudio = new Audio(COMMON_CONSTANTS.BEEP_AUDIO_DATA);
+  private readonly beepAudio = new Audio(BEEP_AUDIO_DATA);
   private readonly pendingLabel = signal<string | null>(null);
 
   private baseTitle: string | null = null;

@@ -218,6 +218,30 @@ describe('SignalrService on the real SignalR client', () => {
     expect(openSockets).toHaveLength(2);
   });
 
+  it('replaces a socket on which a call goes unanswered, and fails the call', async () => {
+    const onSettled = vi.fn<(outcome: string) => void>();
+    openSockets.forEach(socket => (socket.isSilent = true));
+
+    void service.sendMessage('Move').then(
+      () => onSettled('answered'),
+      () => onSettled('failed')
+    );
+    await vi.advanceTimersByTimeAsync(9_000);
+
+    expect(onSettled).toHaveBeenCalledExactlyOnceWith('failed');
+    expect(service.connected()).toBe(true);
+    expect(openSockets).toHaveLength(2);
+  });
+
+  it('leaves a socket alone once the call on it is answered', async () => {
+    const send = vi.spyOn(openSockets[0], 'send');
+
+    await Promise.all([service.sendMessage('Move'), vi.advanceTimersByTimeAsync(9_000)]);
+
+    expect(send).toHaveBeenCalledOnce();
+    expect(openSockets).toHaveLength(1);
+  });
+
   it('gives up on a connect that hangs and hands its subscribers to the next connection', async () => {
     const onGameList = vi.fn();
     service.subscribeToMethod('GameList', onGameList);

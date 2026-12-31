@@ -1,4 +1,3 @@
-import { provideHttpClient } from '@angular/common/http';
 import {
   type ApplicationConfig,
   ErrorHandler,
@@ -45,7 +44,6 @@ export const DIALOG_DEFAULT_OPTIONS: MatDialogConfig = {
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
-    provideHttpClient(),
     {
       provide: ErrorHandler,
       useFactory: createErrorHandler

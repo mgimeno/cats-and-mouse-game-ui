@@ -50,6 +50,8 @@ async function expectNoA11yViolations(element: Element): Promise<void> {
 
 describe('Accessibility', () => {
   let signalrService: {
+    isConnected: boolean;
+    whenConnected: ReturnType<typeof vi.fn>;
     sendMessage: ReturnType<typeof vi.fn>;
     subscribeToMethod: ReturnType<typeof vi.fn>;
     subscribeToGameFeed: ReturnType<typeof vi.fn>;
@@ -63,9 +65,15 @@ describe('Accessibility', () => {
     localStorage.clear();
     subscriptions = new Map();
     signalrService = {
+      isConnected: true,
+      whenConnected: vi.fn().mockResolvedValue(undefined),
       sendMessage: vi.fn().mockResolvedValue(undefined),
       subscribeToMethod: vi.fn((methodName: string, callback: (message: unknown) => void) => {
-        subscriptions.set(methodName, callback);
+        const earlier = subscriptions.get(methodName);
+        subscriptions.set(methodName, message => {
+          earlier?.(message);
+          callback(message);
+        });
         return vi.fn();
       }),
       subscribeToGameFeed: vi.fn(() => vi.fn()),

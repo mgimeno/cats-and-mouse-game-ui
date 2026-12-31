@@ -44,3 +44,8 @@ const translations = translationsByLanguage[language];
 if (translations) {
   loadTranslations(translations);
 }
+
+const startupScreenTitle = document.getElementById('startup-screen-title');
+if (startupScreenTitle) {
+  startupScreenTitle.textContent = $localize`:@@loading_dialog.connecting:Connecting to server`;
+}

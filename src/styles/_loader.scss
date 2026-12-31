@@ -1,14 +1,13 @@
 @use 'functions' as *;
 
-:host {
-  --loader-grey: #333;
-  --loader-light-grey: #333;
-  --loader-dark: #1f1f1f;
-  --loader-white: #ccc;
-  --loader-animation-duration: 3s;
-}
+// The "cat chasing a mouse" spinner. Global rather than LoaderComponent's own, because index.html
+// paints the same markup on the startup screen before any script has run.
 
-@keyframes rotate {
+// Only transforms are animated: the browser runs those on the compositor, without laying out or
+// restyling the page. The loader stays up for as long as a player waits for an opponent, and
+// animating the height, margin and offset of the eyes instead kept the main thread busy all along.
+
+@keyframes loader-chase {
   0% {
     transform: rotate(-0.08turn);
   }
@@ -18,39 +17,56 @@
   }
 }
 
-@keyframes hide-eye {
+// The eyes are seen through a window that slides down over them...
+@keyframes loader-eyelids {
   0%,
   10%,
-  85% {
-    height: px-to-rem(50px);
-    margin-top: 0;
+  85%,
+  100% {
+    transform: translateY(0);
   }
 
   30%,
   65% {
-    height: px-to-rem(30px);
-    margin-top: px-to-rem(20px);
+    transform: translateY(#{px-to-rem(20px)});
   }
 }
 
-@keyframes blink {
-  0%,
-  10%,
-  85% {
-    bottom: 0;
+// ...while each eye slides up by as much, so it stays put and only its top disappears. The pupils
+// follow the mouse round at a steady pace meanwhile: every step has turned by its share of the loop.
+@keyframes loader-eye {
+  0% {
+    transform: translateY(0) rotate(0turn);
   }
 
-  30%,
+  10% {
+    transform: translateY(0) rotate(-0.108turn);
+  }
+
+  30% {
+    transform: translateY(#{px-to-rem(-20px)}) rotate(-0.324turn);
+  }
+
   65% {
-    bottom: px-to-rem(20px);
+    transform: translateY(#{px-to-rem(-20px)}) rotate(-0.702turn);
+  }
+
+  85% {
+    transform: translateY(0) rotate(-0.918turn);
   }
 
   100% {
-    transform: rotate(-1.08turn);
+    transform: translateY(0) rotate(-1.08turn);
   }
 }
 
 .loader-container {
+  --loader-grey: #333;
+  --loader-light-grey: #333;
+  --loader-dark: #1f1f1f;
+  --loader-white: #ccc;
+  --loader-animation-duration: 3s;
+
   position: relative;
 
   overflow: hidden;
@@ -80,7 +96,7 @@
       border-top-color: transparent;
       border-radius: 50%;
 
-      animation: rotate var(--loader-animation-duration) infinite linear;
+      animation: loader-chase var(--loader-animation-duration) infinite linear;
 
       .mouse {
         position: absolute;
@@ -190,7 +206,7 @@
         height: px-to-rem(50px);
         margin-left: px-to-rem(-53px);
 
-        animation: hide-eye var(--loader-animation-duration) infinite linear;
+        animation: loader-eyelids var(--loader-animation-duration) infinite linear;
 
         .eye {
           position: relative;
@@ -206,7 +222,7 @@
 
           background: var(--loader-white);
 
-          animation: blink var(--loader-animation-duration) infinite linear;
+          animation: loader-eye var(--loader-animation-duration) infinite linear;
 
           &::after {
             content: '';
