@@ -51,6 +51,9 @@ body {
 }
 
 app-root {
+  // The app is a single layer of the page, whatever z-index is used inside it. Material gives every
+  // button label a z-index of its own, which would otherwise lift it over the startup screen.
+  isolation: isolate;
   display: flow-root;
   min-height: 100vh;
   min-height: 100dvh;
