@@ -90,13 +90,13 @@ describe('AppComponent', () => {
     expect(router.navigate).toHaveBeenCalledWith(['/play']);
   });
 
-  it('routes from play to home when the browser has no in-progress game', () => {
+  it('leaves the play screen to decide what no game in progress means', () => {
     router.url = '/play';
     createComponent();
 
     emitHasInProgressGame(false);
 
-    expect(router.navigate).toHaveBeenCalledWith(['/']);
+    expect(router.navigate).not.toHaveBeenCalled();
   });
 
   it('subscribes to in-progress game messages', () => {

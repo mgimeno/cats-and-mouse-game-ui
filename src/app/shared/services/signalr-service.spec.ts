@@ -23,17 +23,16 @@ interface FakeHub {
 describe('SignalrService', () => {
   let hub: FakeHub;
   let closeHandlers: ((error?: Error) => void)[];
-  let reconnectedHandlers: (() => void)[];
   let foregroundHandlers: ((context: IForegroundContext) => void)[];
   let visible: ReturnType<typeof signal<boolean>>;
   let onResync: ReturnType<typeof vi.fn<() => void>>;
+  let withAutomaticReconnect: ReturnType<typeof vi.spyOn>;
   let withStatefulReconnect: ReturnType<typeof vi.spyOn>;
   let withUrl: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
     localStorage.setItem(`${environment.localStoragePrefix}user-id`, 'user-1');
     closeHandlers = [];
-    reconnectedHandlers = [];
     foregroundHandlers = [];
     visible = signal(true);
     onResync = vi.fn<() => void>();
@@ -53,7 +52,7 @@ describe('SignalrService', () => {
       on: vi.fn(),
       off: vi.fn(),
       onreconnecting: vi.fn(),
-      onreconnected: vi.fn((handler: () => void) => reconnectedHandlers.push(handler)),
+      onreconnected: vi.fn(),
       onclose: vi.fn((handler: (error?: Error) => void) => closeHandlers.push(handler)),
       serverTimeoutInMilliseconds: 0,
       keepAliveIntervalInMilliseconds: 0
@@ -61,6 +60,7 @@ describe('SignalrService', () => {
 
     // The real builder is left in place so the production wiring is exercised; only the
     // connection it produces is faked.
+    withAutomaticReconnect = vi.spyOn(signalR.HubConnectionBuilder.prototype, 'withAutomaticReconnect');
     withStatefulReconnect = vi.spyOn(signalR.HubConnectionBuilder.prototype, 'withStatefulReconnect');
     withUrl = vi.spyOn(signalR.HubConnectionBuilder.prototype, 'withUrl');
     vi.spyOn(signalR.HubConnectionBuilder.prototype, 'build').mockReturnValue(hub as unknown as signalR.HubConnection);
@@ -91,11 +91,12 @@ describe('SignalrService', () => {
     localStorage.clear();
   });
 
-  it('does not opt into stateful reconnect, whose failed resume bypasses automatic reconnect', async () => {
+  it('leaves every retry to its own loop, never to the ones built into SignalR', async () => {
     await connect();
 
-    // A failed in-place resume calls _stopConnection instead of handing over to
-    // withAutomaticReconnect, so a drop a proxy will not carry becomes a dead socket.
+    // SignalR's automatic reconnect sleeps on a private timer that returning to the tab cannot
+    // wake, and a stateful resume fails behind a proxy that will not carry the connection id.
+    expect(withAutomaticReconnect).not.toHaveBeenCalled();
     expect(withStatefulReconnect).not.toHaveBeenCalled();
   });
 
@@ -104,10 +105,10 @@ describe('SignalrService', () => {
 
     // Negotiate costs a CORS preflight and a POST before the socket opens, on every
     // connect and reconnect, to choose between options this hub does not have.
-    expect(withUrl).toHaveBeenCalledWith(environment.apiGameHubUrl, {
-      transport: signalR.HttpTransportType.WebSockets,
-      skipNegotiation: true
-    });
+    expect(withUrl).toHaveBeenCalledWith(
+      environment.apiGameHubUrl,
+      expect.objectContaining({ transport: signalR.HttpTransportType.WebSockets, skipNegotiation: true })
+    );
   });
 
   it('does not ask subscribers to resync on the first connection', async () => {
@@ -116,10 +117,10 @@ describe('SignalrService', () => {
     expect(onResync).not.toHaveBeenCalled();
   });
 
-  it('asks subscribers to resync after an automatic reconnect', async () => {
+  it('asks subscribers to resync after a dropped socket', async () => {
     await connect();
 
-    reconnectedHandlers.forEach(handler => handler());
+    dropConnection();
     await settle();
 
     expect(onResync).toHaveBeenCalledOnce();
@@ -131,7 +132,7 @@ describe('SignalrService', () => {
     service.onGameFeedReset(onGameFeedReset);
     hub.invoke.mockClear();
 
-    reconnectedHandlers.forEach(handler => handler());
+    dropConnection();
     await settle();
 
     // The replayed pushes arrive ahead of the invocation's own completion, so a reset
@@ -154,11 +155,15 @@ describe('SignalrService', () => {
 
     expect(hub.invoke).toHaveBeenCalledWith('RegisterConnection', 'user-1');
     expect(service.isReplayingGameFeed).toBe(true);
+    // The screen need not wait for this round trip; whoever talks to the hub does.
+    expect(service.connected()).toBe(true);
+    expect(service.isConnected).toBe(false);
 
     finishRegistration();
     await settle();
 
     expect(service.isReplayingGameFeed).toBe(false);
+    expect(service.isConnected).toBe(true);
   });
 
   it('does not reset the game feed on the first connection', async () => {
@@ -176,7 +181,7 @@ describe('SignalrService', () => {
     await connect();
     hub.invoke.mockClear();
 
-    reconnectedHandlers.forEach(handler => handler());
+    dropConnection();
     await settle();
 
     expect(hub.invoke).toHaveBeenCalledWith('RegisterConnection', 'user-1');
@@ -190,10 +195,37 @@ describe('SignalrService', () => {
     hub.invoke.mockRejectedValue(new Error('Connection is not registered'));
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
-    reconnectedHandlers.forEach(handler => handler());
+    dropConnection();
     await settle();
 
     expect(onResync).not.toHaveBeenCalled();
+  });
+
+  it('registers again when the first try fails, rather than staying connected as nobody', async () => {
+    vi.useFakeTimers();
+
+    try {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      hub.invoke.mockRejectedValueOnce(new Error('registration failed'));
+
+      const service = await connect();
+      expect(service.connected()).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(service.connected()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('gives a browser without a user id a new one when it registers', async () => {
+    localStorage.clear();
+
+    await connect();
+
+    const userId = localStorage.getItem(`${environment.localStoragePrefix}user-id`);
+    expect(userId).toBeTruthy();
+    expect(hub.invoke).toHaveBeenCalledWith('RegisterConnection', userId);
   });
 
   it('ignores a momentary tab switch', async () => {
@@ -319,6 +351,11 @@ describe('SignalrService', () => {
       vi.useRealTimers();
     }
   });
+
+  function dropConnection(): void {
+    hub.state = signalR.HubConnectionState.Disconnected;
+    closeHandlers.forEach(handler => handler(new Error('dropped')));
+  }
 
   async function connect(): Promise<SignalrService> {
     const service = TestBed.inject(SignalrService);

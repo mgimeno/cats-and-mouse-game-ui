@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, type OnDestroy, type OnInit, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  type OnDestroy,
+  type OnInit,
+  inject,
+  signal
+} from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MatBottomSheet } from '@angular/material/bottom-sheet';
 import { MatButtonModule } from '@angular/material/button';
@@ -39,6 +47,7 @@ export class HomeComponent implements OnInit, OnDestroy {
   private readonly router = inject(Router);
   private readonly activatedRoute = inject(ActivatedRoute);
   private readonly bottomSheet = inject(MatBottomSheet);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly unsubscribeCallbacks: (() => void)[] = [];
 
   readonly tableColumns = ['userName', 'gameId'];
@@ -52,6 +61,7 @@ export class HomeComponent implements OnInit, OnDestroy {
   private createGameDialogRef: MatDialogRef<CreateGameDialogComponent> | null = null;
   private joinGameDialogRef: MatDialogRef<JoinGameDialogComponent> | null = null;
   private howToPlayDialogRef: MatDialogRef<HowToPlayDialogComponent> | null = null;
+  private openedLinkGameId: string | null = null;
 
   ngOnInit(): void {
     this.unsubscribeCallbacks.push(
@@ -105,12 +115,15 @@ export class HomeComponent implements OnInit, OnDestroy {
 
   openJoinGameDialogIfGameInUrl(): void {
     const gameIdFromUrl = this.route.snapshot.queryParamMap.get('game');
-    if (!gameIdFromUrl) {
+    // A second list can arrive before the navigation below has cleared the link.
+    if (!gameIdFromUrl || gameIdFromUrl === this.openedLinkGameId) {
       return;
     }
 
+    this.openedLinkGameId = gameIdFromUrl;
+
     void this.router.navigate([], { relativeTo: this.activatedRoute });
-    this.openJoinGameDialog(gameIdFromUrl);
+    this.openJoinGameDialogFromLink(gameIdFromUrl);
   }
 
   openCreateGameDialog(gameToLoad?: IGameListItem): void {
@@ -125,15 +138,11 @@ export class HomeComponent implements OnInit, OnDestroy {
     const game = this.games().find(currentGame => currentGame.gameId === gameId);
 
     if (!game) {
-      this.notificationService.showError($localize`:@@home.game_does_not_exist:Game does not exist`);
+      this.showGameDoesNotExist();
       return;
     }
 
-    this.joinGameDialogRef = this.dialog.open(JoinGameDialogComponent, {
-      data: game,
-      height: '100%',
-      width: '100%'
-    });
+    this.showJoinGameDialog(game);
   }
 
   openHowToPlayDialog(): void {
@@ -157,6 +166,51 @@ export class HomeComponent implements OnInit, OnDestroy {
       console.error(reason);
       this.notificationService.showCommonError();
     });
+  }
+
+  /**
+   * Whoever shares a link usually leaves the browser to do it, and a phone then drops their socket.
+   * Their game is off the public list until they are back, but the link has to keep working.
+   */
+  private openJoinGameDialogFromLink(gameId: string): void {
+    if (this.games().some(game => game.gameId === gameId)) {
+      this.openJoinGameDialog(gameId);
+      return;
+    }
+
+    this.signalrService
+      .sendMessage<IGameListItem | null>('GetWaitingGame', { gameId })
+      .then(game => {
+        if (this.destroyRef.destroyed) {
+          return;
+        }
+
+        if (!game) {
+          this.showGameDoesNotExist();
+          return;
+        }
+
+        // The hub only fills in the user id of the player who is asking: this is their own game.
+        if (!game.userId) {
+          this.showJoinGameDialog(game);
+        }
+      })
+      .catch(reason => {
+        console.error(reason);
+        this.showGameDoesNotExist();
+      });
+  }
+
+  private showJoinGameDialog(game: IGameListItem): void {
+    this.joinGameDialogRef = this.dialog.open(JoinGameDialogComponent, {
+      data: game,
+      height: '100%',
+      width: '100%'
+    });
+  }
+
+  private showGameDoesNotExist(): void {
+    this.notificationService.showError($localize`:@@home.game_does_not_exist:Game does not exist`);
   }
 
   private goToPlay(): void {

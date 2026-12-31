@@ -2,6 +2,7 @@ import { hasModifierKey } from '@angular/cdk/keycodes';
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   type ElementRef,
   Injector,
   afterNextRender,
@@ -12,7 +13,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
-import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
+import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef, MatDialogState } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -20,6 +21,7 @@ import { MatInputModule } from '@angular/material/input';
 import { COMMON_CONSTANTS } from 'src/app/shared/constants/common';
 import { type TeamEnum } from 'src/app/shared/enums/team.enum';
 import { type IGameListItem } from 'src/app/shared/interfaces/game-list-item.interface';
+import { type IGameListMessage } from 'src/app/shared/interfaces/game-list-message.interface';
 import { LoaderComponent } from 'src/app/shared/components/loader/loader.component';
 import { NotificationService } from 'src/app/shared/services/notification.service';
 import { SignalrService } from '../../../shared/services/signalr-service';
@@ -77,6 +79,16 @@ export class CreateGameDialogComponent {
       this.createdGame.set(this.data);
       this.joinGameUrl.set(this.getJoinGameUrl(this.data.gameId));
     }
+
+    // The game can end without this dialog being told: it expired, or the server restarted.
+    const unsubscribe = this.signalrService.subscribeToMethod<IGameListMessage>('GameList', ({ gameList }) => {
+      const gameId = this.createdGame()?.gameId;
+
+      if (gameId && !gameList.some(game => game.gameId === gameId)) {
+        this.checkGameStillExists(gameId);
+      }
+    });
+    inject(DestroyRef).onDestroy(unsubscribe);
 
     // Dialogs here ignore Escape so a stray key press cannot strand a created game. Escape still
     // works the way keyboard users expect: it does exactly what the visible Cancel button does.
@@ -185,12 +197,44 @@ export class CreateGameDialogComponent {
       userId: localStorage.getItem(`${environment.localStoragePrefix}user-id`)
     };
 
-    this.signalrService.sendMessage('CancelGameThatHasNotStarted', cancelGameModel).catch(reason => {
-      console.error(reason);
-      this.notificationService.showCommonError();
-    });
+    const cancelGame = (): Promise<unknown> =>
+      this.signalrService.sendMessage('CancelGameThatHasNotStarted', cancelGameModel);
+
+    // The game outlives a dropped socket, so a cancellation lost with one is sent again: otherwise
+    // somebody could still join a game its creator believes is gone.
+    cancelGame()
+      .catch(cancelGame)
+      .catch(reason => {
+        console.error(reason);
+        this.notificationService.showCommonError();
+      });
 
     this.dialogRef.close();
+  }
+
+  /**
+   * A list without the game does not prove that it is gone: the list is capped, and one built just
+   * before the game was created can arrive just after it. So the hub is asked about this game.
+   */
+  private checkGameStillExists(gameId: string): void {
+    this.signalrService
+      .sendMessage<IGameListItem | null>('GetWaitingGame', { gameId })
+      .then(game => {
+        // Once somebody joins, the game stops waiting and this dialog is already closing.
+        const isStillShown = this.createdGame()?.gameId === gameId && this.dialogRef.getState() === MatDialogState.OPEN;
+
+        if (game || !isStillShown) {
+          return;
+        }
+
+        this.isGameCreated.set(false);
+        this.createdGame.set(null);
+        this.joinGameUrl.set(null);
+        this.notificationService.showWarning(
+          $localize`:@@create.game_expired:Your game has expired. Please create a new one`
+        );
+      })
+      .catch(reason => console.error(reason));
   }
 
   private getJoinGameUrl(gameId: string): string {

@@ -26,6 +26,7 @@ import { type IFigure } from '../../../shared/interfaces/figure.interface';
 import { type IGameStatus } from '../../../shared/interfaces/game-status.interface';
 import { type IGameStatusMessage } from '../../../shared/interfaces/game-status-message.interface';
 import { type IPlayer } from 'src/app/shared/interfaces/player.interface';
+import { type IPlayerHasInProgressGameMessage } from 'src/app/shared/interfaces/player-has-in-progress-game-message';
 import { HowToPlayDialogComponent } from '../../how-to-play-dialog/how-to-play-dialog.component';
 import { LoaderComponent } from 'src/app/shared/components/loader/loader.component';
 import { NotificationService } from 'src/app/shared/services/notification.service';
@@ -111,6 +112,19 @@ export class PlayGameComponent implements OnInit, OnDestroy {
         this.updateTurnInfoState();
         this.updateWakeLock();
         this.announceGameUpdate(previousGameStatus, previousTurnInfoState);
+      }),
+      this.signalrService.subscribeToMethod<IPlayerHasInProgressGameMessage>('HasInProgressGame', message => {
+        // A finished game is not in progress either, but its result, chat and rematch are still here.
+        if (message.hasInProgressGame || this.isGameOver()) {
+          return;
+        }
+
+        // Only with a game on the board: it expired, or a server restart took it.
+        if (this.gameStatus()) {
+          this.notificationService.showError($localize`:@@home.game_does_not_exist:Game does not exist`);
+        }
+
+        void this.router.navigate(['/']);
       }),
       // The board renders whatever the last push said, so a transport that died while
       // the page was backgrounded leaves it confidently wrong. Refetch instead.
@@ -234,6 +248,8 @@ export class PlayGameComponent implements OnInit, OnDestroy {
     this.hasSentRematchRequest.set(true);
     this.signalrService.sendMessage('PlayerWantsToRematch', { gameId: gameStatus.gameId }).catch(reason => {
       console.error(reason);
+      // Refused, for one, while the opponent plays somebody else: asking again later may work.
+      this.hasSentRematchRequest.set(false);
       this.notificationService.showCommonError();
     });
   }
@@ -282,8 +298,18 @@ export class PlayGameComponent implements OnInit, OnDestroy {
   private requestInProgressGame(): void {
     this.signalrService.sendMessage('SendInProgressGameStatusToCaller').catch(reason => {
       console.error(reason);
-      this.notificationService.showError($localize`:@@home.game_does_not_exist:Game does not exist`);
-      void this.router.navigate(['/']);
+
+      // The hub answers a missing game with a message, not an error. When the socket dropped with the
+      // question on its way, the reconnection asks again: the game itself is still alive.
+      if (!this.signalrService.isConnected) {
+        return;
+      }
+
+      this.notificationService.showCommonError();
+
+      if (!this.gameStatus()) {
+        void this.router.navigate(['/']);
+      }
     });
   }
 

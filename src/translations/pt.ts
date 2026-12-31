@@ -43,6 +43,7 @@ export const ptTranslations: TranslationMap = {
   'create.name': 'O teu nome',
   'create.create_game': 'Criar partida',
   'create.awaiting_title': 'À espera de outro jogador',
+  'create.game_expired': 'A tua partida expirou. Cria uma nova',
   'create.share_link_description': 'Partilha esta ligação para alguém entrar na tua partida',
   'create.share_link': 'Partilhar ligação',
   'create.link_copied': 'Ligação copiada',

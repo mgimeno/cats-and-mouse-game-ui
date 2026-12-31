@@ -21,6 +21,7 @@ describe('PlayGameComponent', () => {
   let fixture: ComponentFixture<PlayGameComponent>;
   let component: PlayGameComponent;
   let signalrService: {
+    isConnected: boolean;
     sendMessage: ReturnType<typeof vi.fn>;
     subscribeToMethod: ReturnType<typeof vi.fn>;
     onResync: ReturnType<typeof vi.fn>;
@@ -40,6 +41,7 @@ describe('PlayGameComponent', () => {
     wakeLockService = { setEnabled: vi.fn() };
 
     signalrService = {
+      isConnected: true,
       sendMessage: vi.fn().mockResolvedValue(undefined),
       subscribeToMethod: vi.fn((methodName: string, callback: (message: unknown) => void) => {
         subscriptions.set(methodName, callback);
@@ -140,6 +142,24 @@ describe('PlayGameComponent', () => {
     expect(signalrService.sendMessage).toHaveBeenCalledWith('SendInProgressGameStatusToCaller');
   });
 
+  it('goes home when the game on the board is gone, but stays on a finished game', () => {
+    component.ngOnInit();
+    emitGameStatus({
+      ...gameStatusWithOneMovableCat(),
+      players: [
+        { ...gameStatusWithOneMovableCat().players[0], isWinner: true, isTheirTurn: false },
+        { ...gameStatusWithOneMovableCat().players[1], isTheirTurn: false }
+      ]
+    });
+    subscriptions.get('HasInProgressGame')?.({ hasInProgressGame: false });
+    expect(router.navigate).not.toHaveBeenCalled();
+
+    emitGameStatus(gameStatusWithOneMovableCat());
+    subscriptions.get('HasInProgressGame')?.({ hasInProgressGame: false });
+    expect(router.navigate).toHaveBeenCalledWith(['/']);
+    expect(notificationService.showError).toHaveBeenCalledWith('Game does not exist');
+  });
+
   it('drops the turn alert and the wake lock when leaving the game', () => {
     component.ngOnInit();
 
@@ -213,14 +233,45 @@ describe('PlayGameComponent', () => {
     expect(component.hasSentRematchRequest()).toBe(false);
   });
 
+  it('lets the player ask for a rematch again after a refusal', async () => {
+    component.ngOnInit();
+    emitGameStatus({
+      ...gameStatusWithOneMovableCat(),
+      players: [
+        { ...gameStatusWithOneMovableCat().players[0], isWinner: true, isTheirTurn: false },
+        { ...gameStatusWithOneMovableCat().players[1], isTheirTurn: false }
+      ]
+    });
+    signalrService.sendMessage.mockRejectedValueOnce(new Error('Opponent is playing another game'));
+
+    component.sendRematchRequest();
+    expect(component.isRematchButtonEnabled()).toBe(false);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(notificationService.showCommonError).toHaveBeenCalledOnce();
+    expect(component.isRematchButtonEnabled()).toBe(true);
+  });
+
   it('routes home and shows an error when loading the in-progress game fails', async () => {
     signalrService.sendMessage.mockRejectedValueOnce(new Error('missing'));
 
     component.ngOnInit();
     await Promise.resolve();
 
-    expect(notificationService.showError).toHaveBeenCalledWith('Game does not exist');
+    expect(notificationService.showCommonError).toHaveBeenCalledOnce();
     expect(router.navigate).toHaveBeenCalledWith(['/']);
+  });
+
+  it('stays in the game when the socket drops while asking for it, since the reconnection asks again', async () => {
+    signalrService.sendMessage.mockRejectedValueOnce(new Error('Invocation canceled'));
+    signalrService.isConnected = false;
+
+    component.ngOnInit();
+    await Promise.resolve();
+
+    expect(notificationService.showCommonError).not.toHaveBeenCalled();
+    expect(router.navigate).not.toHaveBeenCalled();
   });
 
   describe('accessibility', () => {

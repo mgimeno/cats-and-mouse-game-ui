@@ -129,6 +129,52 @@ describe('HomeComponent', () => {
     expect(notificationService.showError).not.toHaveBeenCalled();
   });
 
+  describe('a shared link to a game that is not on the list', () => {
+    beforeEach(() => {
+      queryParamGet.mockReturnValue('game-2');
+    });
+
+    it('opens the join dialog when the game waits for its creator to come back', async () => {
+      const sharedGame = game({ gameId: 'game-2', userId: '' });
+      await openLink(sharedGame);
+
+      expect(signalrService.sendMessage).toHaveBeenCalledWith('GetWaitingGame', { gameId: 'game-2' });
+      expect(dialog.open).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(),
+        expect.objectContaining({ data: sharedGame })
+      );
+    });
+
+    it('opens one dialog when two lists arrive before the link has left the address bar', async () => {
+      await openLink(game({ gameId: 'game-2', userId: '' }));
+      emit('GameList', { typeId: MessageToClientTypeEnum.GameList, gameList: [] } satisfies IGameListMessage);
+      await Promise.resolve();
+
+      expect(dialog.open).toHaveBeenCalledOnce();
+    });
+
+    it('says that the game does not exist when the hub does not know it', async () => {
+      await openLink(null);
+
+      expect(dialog.open).not.toHaveBeenCalled();
+      expect(notificationService.showError).toHaveBeenCalledWith('Game does not exist');
+    });
+
+    it('does not offer players to join their own game', async () => {
+      await openLink(game({ gameId: 'game-2', userId: 'user-1' }));
+
+      expect(dialog.open).not.toHaveBeenCalled();
+      expect(notificationService.showError).not.toHaveBeenCalled();
+    });
+
+    async function openLink(waitingGame: IGameListItem | null): Promise<void> {
+      component.ngOnInit();
+      signalrService.sendMessage.mockResolvedValue(waitingGame);
+      emit('GameList', { typeId: MessageToClientTypeEnum.GameList, gameList: [] } satisfies IGameListMessage);
+      await Promise.resolve();
+    }
+  });
+
   it('shows an error for a missing join game', () => {
     component.games.set([]);
 

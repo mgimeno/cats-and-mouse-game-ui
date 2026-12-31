@@ -7,6 +7,7 @@ import { type IPlayerHasLeftGameMessage } from '../interfaces/player-has-left-ga
 import { type IPlayerHasSurrenderedMessage } from '../interfaces/player-has-surrendered-message';
 import { type IPlayerOnlyConnectionStatusChangedMessage } from '../interfaces/player-only-connection-status-changed-message';
 import { type IPlayerWantsRematchMessage } from '../interfaces/player-wants-rematch-message';
+import { CommonHelper } from '../utils/common-util';
 import { type IForegroundContext, PageVisibilityService } from './page-visibility.service';
 
 type HubCallback<T> = (message: T) => void;
@@ -25,11 +26,11 @@ const RECONNECT_MAX_DELAY_VISIBLE_MS = 30_000;
 // wait immediately, so a long ceiling costs nothing in responsiveness.
 const RECONNECT_MAX_DELAY_HIDDEN_MS = 300_000;
 
-const AUTOMATIC_RECONNECT_VISIBLE_DELAYS_MS = [0, 2_000, 5_000, 10_000, 30_000];
-const AUTOMATIC_RECONNECT_HIDDEN_DELAYS_MS = [0, 5_000, 30_000, 120_000, 300_000];
-
+// A browser holds a connect that hangs for minutes, so an attempt is given up on. The second one gets
+// longer, for networks so slow that a connect needs it; nobody is that patient with a hidden page.
+const CONNECTION_ATTEMPT_TIMEOUT_MS = 10_000;
+const CONNECTION_RETRY_TIMEOUT_MS = 20_000;
 const CONNECTION_PROBE_TIMEOUT_MS = 5_000;
-const CONNECTION_STOP_TIMEOUT_MS = 5_000;
 // A momentary tab switch cannot outlive the transport, so it is not worth a round trip.
 const FOREGROUND_RECOVERY_MIN_HIDDEN_MS = 2_000;
 
@@ -46,8 +47,8 @@ export type GameFeedEvent =
 export class SignalrService {
   private readonly pageVisibilityService = inject(PageVisibilityService);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly reconnectPolicy = new ServerReconnectPolicy(this.pageVisibilityService);
   private readonly connectionStateSignal = signal(signalR.HubConnectionState.Disconnected);
+  private readonly methodCallbacks = new Map<string, Set<HubCallback<never>>>();
   private readonly gameFeedCallbacks = new Set<GameFeedCallback>();
   private readonly resyncCallbacks = new Set<ResyncCallback>();
   private readonly gameFeedResetCallbacks = new Set<GameFeedResetCallback>();
@@ -59,8 +60,11 @@ export class SignalrService {
   private startPromise: Promise<void> | null = null;
   private recoveryPromise: Promise<void> | null = null;
   private hasConnectedBefore = false;
+  private isRegistered = false;
+  private failedAttempts = 0;
 
   readonly connectionState = this.connectionStateSignal.asReadonly();
+  /** Whether the socket is up. Enough to show a screen: what it sends waits for the registration. */
   readonly connected = computed(() => this.connectionState() === signalR.HubConnectionState.Connected);
 
   constructor() {
@@ -68,16 +72,22 @@ export class SignalrService {
       this.onForeground(context);
     });
 
+    // Switching networks can leave the old socket behind, open in name only.
+    const onOnline = (): void => void this.recoverConnection();
+    window.addEventListener('online', onOnline);
+
     this.destroyRef.onDestroy(() => {
       unsubscribeFromForeground();
+      window.removeEventListener('online', onOnline);
       this.resyncCallbacks.clear();
       this.gameFeedCallbacks.clear();
       this.gameFeedResetCallbacks.clear();
     });
   }
 
+  /** Whether the hub knows who this is, which it does a round trip after the socket is up. */
   get isConnected(): boolean {
-    return this.connected();
+    return this.isRegistered;
   }
 
   startConnection(): void {
@@ -86,14 +96,15 @@ export class SignalrService {
   }
 
   subscribeToMethod<T>(methodName: string, callback: HubCallback<T>): () => void {
-    const connection = this.ensureConnection();
-    connection.on(methodName, callback);
+    // Kept here as well as on the connection, which is replaced after every drop.
+    const callbacks = this.methodCallbacks.get(methodName) ?? new Set();
+    this.methodCallbacks.set(methodName, callbacks.add(callback));
+    this.hubConnection?.on(methodName, callback);
 
-    return () => connection.off(methodName, callback);
-  }
-
-  unsubscribeToMethod(methodName: string): void {
-    this.hubConnection?.off(methodName);
+    return () => {
+      callbacks.delete(callback);
+      this.hubConnection?.off(methodName, callback);
+    };
   }
 
   /**
@@ -106,8 +117,6 @@ export class SignalrService {
   }
 
   subscribeToGameFeed(callback: GameFeedCallback): () => void {
-    this.ensureConnection();
-
     this.gameFeedCallbacks.add(callback);
     this.gameFeedReplayDepth++;
     try {
@@ -161,7 +170,7 @@ export class SignalrService {
       return this.hubConnection;
     }
 
-    this.hubConnection = new signalR.HubConnectionBuilder()
+    const connection = new signalR.HubConnectionBuilder()
       // Straight to a WebSocket, skipping negotiate. Negotiate is a CORS preflight plus a
       // POST before the socket opens, paid on the first connect and again on every
       // reconnect, and it only exists to pick a transport and a server instance. The hub
@@ -173,92 +182,105 @@ export class SignalrService {
         skipNegotiation: true
       })
       .configureLogging(environment.production ? signalR.LogLevel.Warning : signalR.LogLevel.Information)
-      .withAutomaticReconnect(this.reconnectPolicy)
-      // Deliberately no withStatefulReconnect(). It resumes a dropped socket in place and
-      // replays buffered messages, but a failed resume calls _stopConnection directly and
-      // never hands over to withAutomaticReconnect, so any environment that will not carry
-      // the resumed connection id (a proxy in front of the hub, for one) turns a recoverable
-      // drop into a dead connection. onResync already refetches authoritative state after
-      // every reconnect, which is the correctness guarantee the replay was standing in for.
+      // Deliberately no withAutomaticReconnect(). Its retries sleep on a timer of its own that
+      // nothing outside can wake, so a player returning to the tab would sit out what is left of
+      // a multi-minute wait. Every retry goes through establishSession() instead.
+      // No withStatefulReconnect() either: resuming fails wherever something in front of the hub
+      // will not carry the resumed connection id, and onResync already refetches authoritative
+      // state after every reconnect.
       .build();
 
+    this.hubConnection = connection;
     this.registerGameFeedHandlers();
+    this.methodCallbacks.forEach((callbacks, methodName) =>
+      callbacks.forEach(callback => connection.on(methodName, callback))
+    );
 
-    this.hubConnection.serverTimeoutInMilliseconds = 2 * 60 * 1000;
-    this.hubConnection.keepAliveIntervalInMilliseconds = 15 * 1000;
+    connection.serverTimeoutInMilliseconds = 2 * 60 * 1000;
+    connection.keepAliveIntervalInMilliseconds = 15 * 1000;
 
-    this.hubConnection.onreconnecting(() => {
-      this.connectionStateSignal.set(signalR.HubConnectionState.Reconnecting);
-    });
-
-    this.hubConnection.onreconnected(() => {
-      void this.onConnectionEstablished();
-    });
-
-    this.hubConnection.onclose(error => {
-      this.connectionStateSignal.set(signalR.HubConnectionState.Disconnected);
-      this.startPromise = null;
+    connection.onclose(error => {
+      if (connection !== this.hubConnection) {
+        return;
+      }
 
       if (error) {
         console.error('SignalR connection closed', error);
       }
 
+      this.discardConnection();
       void this.start();
     });
 
-    return this.hubConnection;
+    return connection;
   }
 
-  private async start(): Promise<void> {
+  /** Resolves once the session is usable: socket up and this browser registered with the hub. */
+  private start(): Promise<void> {
+    if (this.startPromise === null && this.isConnected) {
+      return Promise.resolve();
+    }
+
+    // One attempt at a time, shared by everyone who needs the connection meanwhile.
+    this.startPromise ??= this.establishSession().finally(() => {
+      this.startPromise = null;
+    });
+
+    return this.startPromise;
+  }
+
+  /** The only reconnect loop: first connect, dropped socket and forced restart all end up here. */
+  private async establishSession(): Promise<void> {
+    while (!(await this.tryEstablishSession())) {
+      const delay = this.getRetryDelay(this.failedAttempts);
+      this.failedAttempts += 1;
+      await this.delay(delay);
+    }
+
+    this.failedAttempts = 0;
+  }
+
+  private async tryEstablishSession(): Promise<boolean> {
     const connection = this.ensureConnection();
-
-    if (connection.state === signalR.HubConnectionState.Connected) {
-      return;
-    }
-
-    if (this.startPromise !== null) {
-      return this.startPromise;
-    }
-
-    this.connectionStateSignal.set(signalR.HubConnectionState.Connecting);
-    this.startPromise = this.startWithRetry();
+    const isPatient = this.failedAttempts > 0 && this.pageVisibilityService.isVisible;
+    const timeout = isPatient ? CONNECTION_RETRY_TIMEOUT_MS : CONNECTION_ATTEMPT_TIMEOUT_MS;
 
     try {
-      await this.startPromise;
-    } finally {
-      this.startPromise = null;
-    }
-  }
+      this.connectionStateSignal.set(signalR.HubConnectionState.Connecting);
+      await this.withTimeout(connection.start(), timeout, 'SignalR connection attempt timed out');
+      this.connectionStateSignal.set(signalR.HubConnectionState.Connected);
+      await this.withTimeout(this.registerSession(connection), timeout, 'SignalR registration timed out');
+      return true;
+    } catch (error) {
+      console.error('SignalR connection failed; retrying', error);
 
-  private async startWithRetry(): Promise<void> {
-    const connection = this.ensureConnection();
-    let attempt = 0;
-
-    while (connection.state === signalR.HubConnectionState.Disconnected) {
-      try {
-        await connection.start();
-      } catch (error) {
-        this.connectionStateSignal.set(signalR.HubConnectionState.Disconnected);
-        console.error('SignalR connection failed; retrying', error);
-        await this.delay(this.getRetryDelay(attempt));
-        attempt += 1;
-        continue;
+      if (connection === this.hubConnection) {
+        this.discardConnection();
       }
 
-      await this.onConnectionEstablished();
-      return;
+      return false;
     }
   }
 
   /**
-   * Single place where a live transport is turned into a usable session, so the
-   * initial connect, an automatic reconnect and a forced restart all behave the same.
+   * A connection serves one session and is never started again. SignalR clears the transport of a
+   * connection only after it has reported the close, and with it the transport of a start() made in
+   * between, which then hangs. Nor can it abort a connect that hangs: stop() waits for that connect.
    */
-  private async onConnectionEstablished(): Promise<void> {
-    this.connectionStateSignal.set(signalR.HubConnectionState.Connected);
+  private discardConnection(): void {
+    const connection = this.hubConnection;
+    this.hubConnection = null;
+    this.isRegistered = false;
+    this.connectionStateSignal.set(signalR.HubConnectionState.Disconnected);
 
+    if (connection && connection.state !== signalR.HubConnectionState.Disconnected) {
+      void connection.stop().catch((): void => undefined);
+    }
+  }
+
+  /** Turns a live socket into a usable session, the same way for a first connect and a reconnect. */
+  private async registerSession(connection: signalR.HubConnection): Promise<void> {
     const isReconnection = this.hasConnectedBefore;
-    this.hasConnectedBefore = true;
 
     // Must happen before registering: the hub answers that call by replaying the whole
     // feed, and those pushes arrive ahead of the invocation's own completion.
@@ -268,18 +290,24 @@ export class SignalrService {
 
     // The hub replays the whole feed in answer to registering: history, not news.
     this.gameFeedReplayDepth++;
-    let isRegistered: boolean;
     try {
-      isRegistered = await this.registerConnectionSafely();
+      await connection.invoke('RegisterConnection', this.getOrCreateUserId());
     } finally {
       this.gameFeedReplayDepth--;
     }
 
-    // Anything the hub pushed while the transport was down is gone, so subscribers have
-    // to refetch. Only once registered, though: without the connection-to-user mapping
-    // every refetch throws, and play-game reads a failed fetch as a missing game and
-    // sends the player home -- out of a game that is still perfectly alive.
-    if (isReconnection && isRegistered) {
+    // Given up on meanwhile: the answer came after the timeout.
+    if (connection !== this.hubConnection) {
+      return;
+    }
+
+    this.hasConnectedBefore = true;
+    this.isRegistered = true;
+
+    // Anything the hub pushed while the transport was down is gone, so subscribers have to
+    // refetch. Only once registered, though: without the connection-to-user mapping every
+    // refetch throws.
+    if (isReconnection) {
       this.notifyResyncCallbacks();
     }
   }
@@ -289,44 +317,44 @@ export class SignalrService {
       return;
     }
 
+    void this.recoverConnection(context.wasRestoredFromBackForwardCache);
+  }
+
+  /** Coalesces overlapping events into a single recovery attempt. */
+  private async recoverConnection(isSocketClosed = false): Promise<void> {
     // Cancels any background backoff so a waiting reconnect fires now that someone is
     // actually watching, rather than at the end of a multi-minute ceiling.
     this.wakePendingRetries();
 
-    void this.recoverConnection(context);
-  }
-
-  /** Coalesces overlapping foreground events into a single recovery attempt. */
-  private async recoverConnection(context: IForegroundContext): Promise<void> {
     if (this.recoveryPromise !== null) {
       return this.recoveryPromise;
     }
 
-    this.recoveryPromise = this.runRecovery(context);
+    this.recoveryPromise = this.runRecovery(isSocketClosed);
 
     try {
       await this.recoveryPromise;
     } catch (error) {
-      console.error('SignalR foreground recovery failed', error);
+      console.error('SignalR recovery failed', error);
     } finally {
       this.recoveryPromise = null;
     }
   }
 
-  private async runRecovery(context: IForegroundContext): Promise<void> {
+  private async runRecovery(isSocketClosed: boolean): Promise<void> {
     // Nothing to recover while a reconnect is already in flight, and closing the
     // connection here would abort the attempt wakePendingRetries() just triggered.
-    // That reconnect ends in onConnectionEstablished(), which resyncs subscribers.
+    // That reconnect ends in registerSession(), which resyncs subscribers.
     if (!this.isConnected) {
       return;
     }
 
     // A back/forward cache restore always arrives with a closed socket, so skip the
     // probe and go straight to a reconnect.
-    const needsReconnect = context.wasRestoredFromBackForwardCache || !(await this.isConnectionAlive());
+    const needsReconnect = isSocketClosed || !(await this.isConnectionAlive());
 
     if (needsReconnect) {
-      // Ends in onConnectionEstablished(), which notifies subscribers itself.
+      // Ends in registerSession(), which notifies subscribers itself.
       await this.restart();
       return;
     }
@@ -359,35 +387,17 @@ export class SignalrService {
   }
 
   private async restart(): Promise<void> {
-    const connection = this.ensureConnection();
-
-    try {
-      // Closing reports Disconnected and triggers onclose, which starts a fresh
-      // connection; awaiting start() below simply joins that attempt.
-      await this.withTimeout(connection.stop(), CONNECTION_STOP_TIMEOUT_MS, 'SignalR stop timed out');
-    } catch (error) {
-      console.error('SignalR stop failed; starting a new connection anyway', error);
-    }
-
+    this.discardConnection();
     await this.start();
   }
 
-  /** Returns whether the hub now maps this connection to the browser's user id. */
-  private async registerConnectionSafely(): Promise<boolean> {
-    const userId = localStorage.getItem(`${environment.localStoragePrefix}user-id`);
-    if (!userId || !this.isConnected) {
-      return false;
-    }
+  /** The browser's identity towards the hub. Site data can be cleared while the page is open. */
+  private getOrCreateUserId(): string {
+    const storageKey = `${environment.localStoragePrefix}user-id`;
+    const userId = localStorage.getItem(storageKey) || CommonHelper.getNewGuid();
+    localStorage.setItem(storageKey, userId);
 
-    try {
-      await this.ensureConnection().invoke('RegisterConnection', userId);
-      return true;
-    } catch (error) {
-      // The transport is up and only the user-id association failed, so log it rather
-      // than tearing down a working connection. The next reconnect retries it.
-      console.error('SignalR connection registration failed', error);
-      return false;
-    }
+    return userId;
   }
 
   private registerGameFeedHandlers(): void {
@@ -507,6 +517,9 @@ export class SignalrService {
   }
 
   private wakePendingRetries(): void {
+    // Also for an attempt under way: if that one fails, the next must not be minutes off.
+    this.failedAttempts = 0;
+
     // Copied first because each wake-up removes itself from the set.
     Array.from(this.pendingRetryWakeUps).forEach(wakeUp => wakeUp());
   }
@@ -530,17 +543,5 @@ export class SignalrService {
 
       void promise.then(resolve, reject).finally(() => window.clearTimeout(timeoutId));
     });
-  }
-}
-
-class ServerReconnectPolicy implements signalR.IRetryPolicy {
-  constructor(private readonly pageVisibilityService: PageVisibilityService) {}
-
-  nextRetryDelayInMilliseconds(context: signalR.RetryContext): number {
-    const delays = this.pageVisibilityService.isVisible
-      ? AUTOMATIC_RECONNECT_VISIBLE_DELAYS_MS
-      : AUTOMATIC_RECONNECT_HIDDEN_DELAYS_MS;
-
-    return delays[context.previousRetryCount] ?? delays[delays.length - 1];
   }
 }

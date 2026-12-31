@@ -43,6 +43,7 @@ export const deTranslations: TranslationMap = {
   'create.name': 'Dein Name',
   'create.create_game': 'Partie erstellen',
   'create.awaiting_title': 'Warten auf einen zweiten Spieler',
+  'create.game_expired': 'Deine Partie ist abgelaufen. Bitte erstelle eine neue',
   'create.share_link_description': 'Teile diesen Link, damit jemand deiner Partie beitreten kann',
   'create.share_link': 'Link teilen',
   'create.link_copied': 'Link kopiert',

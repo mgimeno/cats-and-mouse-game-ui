@@ -12,7 +12,6 @@ import { type IPlayerHasInProgressGameMessage } from './shared/interfaces/player
 import { PageVisibilityService } from './shared/services/page-visibility.service';
 import { SignalrService } from './shared/services/signalr-service';
 import { ChunkLoadReloadService } from './shared/services/chunk-load-reload.service';
-import { CommonHelper } from './shared/utils/common-util';
 import { focusMainHeadingOnNavigation } from './shared/utils/route-focus';
 
 @Component({
@@ -36,7 +35,6 @@ export class AppComponent {
   constructor() {
     this.watchConnectionStatus();
     this.addTitleAndMetaTags();
-    this.createBrowserUserId();
     focusMainHeadingOnNavigation('main-content');
 
     const unsubscribe = this.signalrService.subscribeToMethod<IPlayerHasInProgressGameMessage>(
@@ -44,11 +42,6 @@ export class AppComponent {
       message => {
         if (message.hasInProgressGame) {
           void this.router.navigate(['/play']);
-          return;
-        }
-
-        if (this.isOnPlayRoute()) {
-          void this.router.navigate(['/']);
         }
       }
     );
@@ -67,17 +60,6 @@ export class AppComponent {
       .subscribe((event: NavigationError) => {
         this.chunkLoadReloadService.reloadIfChunkLoadError(event.error, event.url);
       });
-  }
-
-  private isOnPlayRoute(): boolean {
-    return this.router.url.split(/[?#]/, 1)[0] === '/play';
-  }
-
-  private createBrowserUserId(): void {
-    const userId = localStorage.getItem(`${environment.localStoragePrefix}user-id`);
-    if (!userId) {
-      localStorage.setItem(`${environment.localStoragePrefix}user-id`, CommonHelper.getNewGuid());
-    }
   }
 
   private addTitleAndMetaTags(): void {
